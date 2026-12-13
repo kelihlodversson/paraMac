@@ -1,34 +1,18 @@
-Executor 2000
-=============
+# pt-executor / ParaMac
 
-This is a modernized (as of 2019) fork of Executor, the "original" version
-of which you can still find upstream at https://github.com/ctm/executor.
-The home of the "Executor 2000" fork is at https://github.com/autc04/executor.
+ParaMac is a rootless-first Classic Macintosh application personality for [pTOS](https://github.com/kelihlodversson/pTOS), derived from [Executor 2000](https://github.com/autc04/executor). It aims to run Classic Macintosh applications alongside GEM applications on the same desktop, using CUIS for window management and input and CDIS for composition, while retaining Executor's ROM-free Toolbox implementation and QuickDraw.
 
-Why "2000"? Because that's what we used to call the future.
+## Project scope
 
-Executor was a commercially available Mac emulator in the 90s -
-what makes it different from other Mac emulators is that it doesn't need a
-ROM file or any original Apple software to run; rather, it attempts to
-re-implement the classic Mac OS APIs, just as WINE does for Windows.
+- pTOS is the only supported runtime platform. For Linux, macOS, Windows or other platforms, use the [parent Executor 2000 project](https://github.com/autc04/executor).
+- This is an independently evolving downstream fork. Contributing new features upstream is not a project goal, and maintaining upstream-compatible interfaces or non-pTOS runtime builds is not a requirement.
+- Existing host-specific frontends and dependencies may be simplified or removed as appropriate. Build-host generators and useful host-side tests may remain development tools.
+- Rootless integration is the primary architecture: independent Macintosh windows, retained CDIS backing stores, a shared desktop and menu bar, and one Macintosh application per pTOS process. An enclosing emulator desktop is not required.
+- Macintosh 68k and PowerPC are guest architectures, distinct from supported pTOS host architectures.
 
-Executor 2000 feature highlights:
+The pTOS port is planned and under development; inherited Executor functionality is not a claim that the corresponding feature already works on pTOS. See the [implementation roadmap](https://github.com/kelihlodversson/pt-executor/issues) for milestones and report pTOS-specific issues here.
 
-  - Builds and runs on Linux (64- and 32-bit), macOS, and 64-bit Windows.
-  - Rootless - emulated windows are part of your desktop.
-  - PowerPC support (well, not many Apps will run, but it's there)
-  - 24-bit addressing support (compile-time option: `-DTWENTYFOUR=YES`)
-  - Support for native Mac resource forks (Mac version)
-  - Exchange files with Basilisk & SheepShaver
-  - Lots of code cleanup, according to my own definition of "clean"
-  - included debugger based on cxmon from Basilisk
-  - started a test suite
-  - Removed old, no longer functioning, DOS, NeXT and Windows ports. (Windows
-    still works, though, via Qt and SDL ports.)
-  - I probably broke lots of other things that used to work.
-
-You can reach the maintainer of this fork at wolfgang.thaller@gmx.net or via
-the github issues page at https://github.com/autc04/executor/issues.
+The original Executor project is available at [ctm/executor](https://github.com/ctm/executor). Executor 2000 is maintained separately at [autc04/executor](https://github.com/autc04/executor).
 
 License
 -------
@@ -46,7 +30,7 @@ Credits
 Executor was originally developped at Abacus Research and Development, Inc (ARDI)
 and initially released in 1990. In 2008, Clifford Matthews (https://github.com/ctm)
 open-sourced Executor under a MIT license.
-The original Credits read:
+The original Executor credits read:
 
 ```
 Bill Goldman - Browser, Testing
@@ -77,85 +61,24 @@ Ernst Oud - Documentation, Testing
 
 After Executor's open-sourcing, C.W. Betts (https://github.com/MaddTheSane)
 picked it up and ported the whole thing from plain C to C++.
-And after that, yours truly, Wolfgang Thaller (https://github.com/autc04) took
-posession of it.  Other contributors include:
+Wolfgang Thaller (https://github.com/autc04) subsequently took over maintenance of Executor 2000.  Other contributors include:
 
   - David Ludwig (https://github.com/DavidLudwig) - Windows build fixes
 
 Building and Running
 --------------------
 
-Requirements:
-* a C++20 compiler
-* CMake 3.12 or later
-* Qt 6
-* Boost
-* perl
-* ruby 2.0 or later
-* bison
+The native pTOS cross-build and headless execution workflow is tracked in [M1](https://github.com/kelihlodversson/pt-executor/issues/1). x32 is the initial target; ARM and native m68k support are planned in [M9](https://github.com/kelihlodversson/pt-executor/issues/9).
 
-Optional (for additional front-ends):
-* SDL 2
-* SDL 1.2
-* X11 libraries
-* waylandpp
+Initialize the source dependencies with:
 
-Building:
-```
+```sh
 git submodule update --init --recursive
-mkdir build
-cd build
-cmake ..
-cmake --build .
 ```
 
-If you want to build executor with 24-bit addressing, use
-`cmake .. -DTWENTYFOUR=YES` instead of the regular `cmake ..` command. Note that
-this will limit you to about 4MB of emulated RAM and break PowerPC support.
+The target toolchain and build-host generators must be kept separate. The inherited build system uses C++20, CMake, Ruby, Perl and Bison, along with other dependencies that will be reviewed as part of the pTOS port. Native pTOS build and installation instructions will be documented as the implementation progresses.
 
-When `./build/executor` is first invoked, it will automatically install its
-fake Mac system file and the `Browser` finder replacement to `~/.executor/`, so
-no further setup should be needed.
-
-If you're using Wayland, avoid the Qt front-end and use the `executor-wayland` binary instead.
-
-Executor 2000 should be able to use native Mac files on macOS, AppleDouble 
-file pairs (`foo` and `%foo`) as used by older executor verions, as well as
-files written by Basilisk or SheepShaver (`foo`, `.rsrc/foo` and `.finf/foo`).
-
-Executor 2000 also builds for 64-bit Windows (Visual Studio with clang-cl, or MinGW); see
-[docs/building-on-windows.md](docs/building-on-windows.md) for instructions
-(note that that page still describes an older 32-bit Visual Studio setup).
-
-Nix Package Manager
--------------------
-
-The source distribution contains a `flake.nix` file for the [Nix Package Manager](https://www.nixos.org).
-If you are not a Nix user, skip this section.
-
-As Executor uses submodules, a regular `nix build` will not work; instead, you have to use `nix build .#submodules=1`.
-A development shell (`nix develop` or via direnv) should work as usual.
-
-To use executor using nix without checking out the source code, use `git+ssh://www.github.com/autc04/executor?submodules=1#` as the URL, e.g.:
-```
-nix shell 'git+ssh://www.github.com/autc04/executor?submodules=1'
-nix shell 'git+ssh://www.github.com/autc04/executor?submodules=1' -c executor
-nix shell 'git+ssh://www.github.com/autc04/executor?submodules=1' -c executor-wayland
-```
-
-Build-time Options
-------------------
-
-You can specify some build-time options via `cmake`:
-
-### TWENTYFOUR - 24-bit addressing mode
-
-    cmake . -DTWENTYFOUR=TRUE
-
-When this is active, Executor will use 24-bit addressing. This limits the amount of
-usable memory to about 4MB, and disables PowerPC support, but might allow some older
-applications to run.
-
+For existing Executor builds on Linux, macOS or Windows, including Qt, SDL, X11, Wayland and Nix instructions, refer to the [parent project documentation](https://github.com/autc04/executor).
 
 Overview
 --------
@@ -229,6 +152,8 @@ you'll get some autocompletion and automatic error squiggles as you type:
 ```
 
 ### Inside `src/`
+
+The following inherited layout notes describe Executor 2000 and may change as ParaMac evolves.
 
 The code in `src/` is loosely organized into subdirectories. Each subdirectory
 can contain both headers and source files. Some of these headers might be
