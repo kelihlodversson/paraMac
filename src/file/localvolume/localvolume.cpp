@@ -12,7 +12,9 @@
 #include "appledouble.h"
 #include "macbinary.h"
 
+#if PARAMAC_ENABLE_LMDB
 #include "lmdbcnidmapper.h"
+#endif
 #include "simplecnidmapper.h"
 #include "itemcache.h"
 #include "stats.h"
@@ -64,6 +66,7 @@ void ExtensionItemFactory::createFile(const fs::path& newPath)
 static std::unique_ptr<CNIDMapper> createCNIDMapper(const fs::path& root,
                                                     const mac_string& volumeName)
 {
+#if PARAMAC_ENABLE_LMDB
     try
     {
         return std::make_unique<LMDBCNIDMapper>(root, volumeName);
@@ -84,9 +87,12 @@ static std::unique_ptr<CNIDMapper> createCNIDMapper(const fs::path& root,
                      "********************************************************************\n"
                      "\n",
                      root.string().c_str(), database.string().c_str(), e.what());
-
-        return std::make_unique<SimpleCNIDMapper>(volumeName);
     }
+#else
+    std::fprintf(stderr, "Using session-only file IDs for LocalVolume '%s' (LMDB disabled)\n",
+                 root.string().c_str());
+#endif
+    return std::make_unique<SimpleCNIDMapper>(volumeName);
 }
 
 struct LocalVolume::FCBExtension

@@ -443,9 +443,11 @@ void Executor::InitPaths()
     fs::create_directories(systemFolder);
     fs::create_directories(systemFolder / "Preferences");
     ensureFile(systemFolder / "System");
-    ensureFile(systemFolder / "Browser");
     ensureFile(systemFolder / "Printer");
+#if !PARAMAC_PTOS
+    ensureFile(systemFolder / "Browser");
     ensureFile(systemFolder / "godata.sav");
+#endif
     ensureFile(ROMlib_PrintDef);
     ensureFile(ROMlib_PrintersIni);
     fs::create_directories(ROMlib_ConfigurationFolder);

@@ -30,7 +30,7 @@ jobs:
             libboost-all-dev qt6-base-dev libsdl2-dev
 
       - name: Configure
-        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -G Ninja -DPARAMAC_HOST_DEVELOPMENT=ON -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
         run: cmake --build build -j
@@ -59,7 +59,7 @@ jobs:
 
       - name: Configure
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          cmake -B build -G Ninja -DPARAMAC_HOST_DEVELOPMENT=ON -DCMAKE_BUILD_TYPE=Release \
             -DBISON_COMMAND="$(brew --prefix bison)/bin/bison" \
             -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6)/lib/cmake"
 
@@ -160,7 +160,7 @@ jobs:
         shell: pwsh
         run: |
           # Boost's CMake install writes BoostConfig.cmake to lib/cmake/Boost-<version>.
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+          cmake -B build -G Ninja -DPARAMAC_HOST_DEVELOPMENT=ON -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl `
             -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR\lib\cmake" `
             -DBoost_DIR=C:\boost\lib\cmake\Boost-1.90.0 `
@@ -233,7 +233,7 @@ jobs:
           # The installer's CMake configs live in lib64-msvc-<toolset>\cmake, whose
           # directory name is not one of the lib* directories find_package searches,
           # so point Boost_DIR at the package directory itself.
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+          cmake -B build -G Ninja -DPARAMAC_HOST_DEVELOPMENT=ON -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
             -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR\lib\cmake" `
             -DBoost_DIR=C:\boost\lib64-msvc-14.3\cmake\Boost-1.90.0 `

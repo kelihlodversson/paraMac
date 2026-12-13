@@ -84,7 +84,7 @@ static Boolean argv_to_appfile(const char *uname, AppFile *ap)
     return true;
 }
 
-void Executor::InitAppFiles(const std::vector<std::string>& files)
+bool Executor::InitAppFiles(const std::vector<std::string>& files, bool requireApplication)
 {
     LM(CurApRefNum) = -1;
     assignPString(LM(CurApName), toMacRomanFilename(ROMlib_appname), sizeof(LM(CurApName)) - 1);
@@ -102,16 +102,21 @@ void Executor::InitAppFiles(const std::vector<std::string>& files)
     for(const std::string& file : files)
     {
         AppFile appFile;
-        if(argv_to_appfile(file.c_str(), &appFile))
-        {
-            ROMlib_exit = true;
-            INTEGER newcount = (*fh)->count + 1;
-            (*fh)->count = newcount;
-            SetHandleSize((Handle)fh,
-                            (char *)&(*fh)->files[newcount] - (char *)*fh);
-            (*fh)->files[(*fh)->count - 1] = appFile;
-        }
+        const bool found = argv_to_appfile(file.c_str(), &appFile);
+        if(requireApplication && &file == &files.front() &&
+           (!found || (appFile.fType != "APPL"_4 && appFile.fType != "MPST"_4)))
+            return false;
+        if(!found)
+            continue;
+
+        ROMlib_exit = true;
+        INTEGER newcount = (*fh)->count + 1;
+        (*fh)->count = newcount;
+        SetHandleSize((Handle)fh,
+                        (char *)&(*fh)->files[newcount] - (char *)*fh);
+        (*fh)->files[(*fh)->count - 1] = appFile;
     }
+    return !requireApplication || (*fh)->count > 0;
 }
 
 void Executor::CountAppFiles(GUEST<INTEGER> *messagep,

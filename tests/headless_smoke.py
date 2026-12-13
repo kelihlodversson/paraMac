@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Build a redistributable 68k application and test direct headless launch."""
+
+import argparse
+import binascii
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import tempfile
+
+
+def write_application(path, include_code=True):
+    # CODE 0 describes the A5 world and a single jump-table entry for CODE 1.
+    jump_table = struct.pack(">4H", 0, 0x3F3C, 1, 0xA9F0)  # MOVE.W #1,-(SP); _LoadSeg
+    code0 = struct.pack(">4I", 64, 0, len(jump_table), 32) + jump_table
+    # CODE 1 has one entry and calls SysBeep(1) followed by ExitToShell().
+    code1 = struct.pack(">6H", 0, 1, 0x3F3C, 1, 0xA9C8, 0xA9F4)
+    resources = (code0, code1) if include_code else ()
+
+    data = bytearray()
+    references = bytearray()
+    for resource_id, code in enumerate(resources):
+        references += struct.pack(">HhII", resource_id, -1, len(data), 0)
+        data += struct.pack(">I", len(code)) + code
+
+    if resources:
+        types = struct.pack(">H4sHH", 0, b"CODE", len(resources) - 1, 10)
+    else:
+        types = struct.pack(">h", -1)
+    type_list = types + references
+    resource_map = struct.pack(">I4H", 0, 0, 0, 28, 28 + len(type_list)) + type_list
+    fork_header = struct.pack(">4I", 256, 256 + len(data), len(data), 16 + len(resource_map))
+    resource_fork = fork_header.ljust(256, b"\0") + data + fork_header + resource_map
+
+    name = b"ParaMac Smoke"
+    header = bytearray(128)
+    header[1] = len(name)
+    header[2:2 + len(name)] = name
+    header[65:73] = b"APPLPTOS"
+    struct.pack_into(">I", header, 87, len(resource_fork))
+    header[122:124] = bytes([129, 129])
+    struct.pack_into(">H", header, 124, binascii.crc_hqx(header[:124], 0))
+    path.write_bytes(header + resource_fork + bytes(-len(resource_fork) % 128))
+
+
+def check_launch(executor):
+    with tempfile.TemporaryDirectory(prefix="paramac-smoke-") as directory:
+        root = Path(directory)
+        app = root / "Smoke.bin"
+        write_application(app)
+        damaged_app = root / "Damaged.bin"
+        write_application(damaged_app, include_code=False)
+        text_file = root / "Document.txt"
+        text_file.write_text("A document cannot be launched as an application.", encoding="utf-8")
+
+        paths = {
+            "Configuration": root / "Configuration",
+            "SystemFolder": root / "System Folder",
+            "ExecutorDirectoryMap": root / "cnidmap",
+            "MacVolumes": root / "images",
+            "OffsetFile": root / "offset_file",
+            "PrintDef": root / "printdef.ini",
+            "PrintersIni": root / "printers.ini",
+        }
+        env = {**os.environ, **{key: str(path) for key, path in paths.items()}}
+
+        def run(*arguments):
+            return subprocess.run(
+                [executor, "--headless", "--direct", *arguments],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+
+        def verify(result, status, pattern):
+            output = result.stdout + result.stderr
+            if result.returncode != status or not re.search(pattern, output):
+                raise SystemExit(f"Expected exit {status} and {pattern!r}. Got {result.returncode}:\n{output}")
+
+        verify(run("--logtraps", "--logtraps-filter", "SysBeep,ExitToShell", str(app)),
+               0, r"SysBeep\(.*[\s\S]*ExitToShell\(")
+        verify(run(), 1, "a Macintosh application path is required")
+        verify(run(str(root / "Missing.bin"), str(app)), 1, "cannot open .* as a Macintosh application")
+        verify(run(str(text_file), str(app)), 1, "cannot open .* as a Macintosh application")
+        verify(run(str(damaged_app)), 1, "launch failure")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--write-fixture", type=Path)
+    mode.add_argument("--executor", type=Path)
+    args = parser.parse_args()
+    if args.write_fixture:
+        write_application(args.write_fixture)
+    else:
+        check_launch(args.executor.resolve())

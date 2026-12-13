@@ -1,21 +1,12 @@
-set(FRONT_ENDS qt x sdl sdl2 wayland CACHE STRING "frontends to build")
-
-find_program(PERL_COMMAND perl)
-if(NOT PERL_COMMAND)
-    message(FATAL_ERROR "Cannot find command: 'perl' (needed for building!)")
+if(PARAMAC_PTOS)
+    set(FRONT_ENDS headless)
+else()
+    set(FRONT_ENDS headless CACHE STRING "Frontends for host development")
 endif()
 
-find_program(BISON_COMMAND bison)
-if(NOT BISON_COMMAND)
-    message(FATAL_ERROR "Cannot find command: 'bison' (needed for building!)")
-endif()
-
-find_package(Ruby 2.1)
-if(NOT RUBY_EXECUTABLE)
-    message(FATAL_ERROR "Cannot find command: 'ruby' (needed for building!)")
-endif()
-
-find_package(Boost REQUIRED CONFIG COMPONENTS filesystem program_options json)
+find_program(PERL_COMMAND perl REQUIRED)
+find_program(BISON_COMMAND bison REQUIRED)
+find_program(RUBY_EXECUTABLE NAMES ruby ruby3.3 REQUIRED)
 
 find_package(Threads REQUIRED)
 
@@ -98,7 +89,9 @@ add_custom_command(
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../multiversal
 )
 
-if(WIN32)
+if(PARAMAC_PTOS)
+    set(HOST_OS "ptos")
+elseif(WIN32)
     set(HOST_OS "win32")
     set(host_os_sources
         config/os/win32/win_serial.cpp
@@ -135,11 +128,11 @@ if(CMAKE_COMPILER_IS_GNUCXX)
         -Wno-enum-compare)
 endif()
 
-add_subdirectory(config/front-ends/x)
-add_subdirectory(config/front-ends/sdl)
-add_subdirectory(config/front-ends/sdl2)
-add_subdirectory(config/front-ends/qt)
-add_subdirectory(config/front-ends/wayland)
+foreach(frontend IN LISTS FRONT_ENDS)
+    if(frontend MATCHES "^(x|sdl|sdl2|qt|wayland)$")
+        add_subdirectory(config/front-ends/${frontend})
+    endif()
+endforeach()
 add_subdirectory(config/front-ends/headless)
 
 function(linkheader from to variant)
@@ -151,9 +144,6 @@ function(linkheader from to variant)
 
     configure_file(${from}/${variant}/${input} ${to} COPYONLY)
 endfunction()
-
-add_executable(map_to_c map_to_c/map_to_c.cpp)
-target_include_directories(map_to_c PRIVATE .)
 
 set(MAP_FILES
         wind/active.map                 ctl/arrow_down_inactive.map
@@ -170,8 +160,8 @@ foreach(mapfile ${MAP_FILES})
     get_filename_component(base ${mapfile} NAME_WE)
     add_custom_command(
         OUTPUT ${base}.cmap
-        DEPENDS ${mapfile}
-        COMMAND map_to_c < ${CMAKE_CURRENT_SOURCE_DIR}/${mapfile} > ${base}.cmap
+        DEPENDS map_to_c ${mapfile}
+        COMMAND $<TARGET_FILE:map_to_c> < ${CMAKE_CURRENT_SOURCE_DIR}/${mapfile} > ${base}.cmap
         )
     list(APPEND GENERATED_FILES ${base}.cmap)
 endforeach()
@@ -238,9 +228,10 @@ set(file_sources
     file/localvolume/cnidmapper.h
     file/localvolume/simplecnidmapper.h
     file/localvolume/simplecnidmapper.cpp
-    file/localvolume/lmdbcnidmapper.h
-    file/localvolume/lmdbcnidmapper.cpp
     )
+if(PARAMAC_ENABLE_LMDB)
+    list(APPEND file_sources file/localvolume/lmdbcnidmapper.h file/localvolume/lmdbcnidmapper.cpp)
+endif()
 
 source_group(Files FILES ${file_sources})
 
@@ -320,12 +311,12 @@ set(qd_sources
 
 source_group(QuickDraw FILES ${qd_sources})
 
-add_executable(mkseedtables quickdraw/mkseedtables/mkseedtables.c)
-add_executable(mkultable quickdraw/mkultable/mkultable.c)
-add_executable(mksspairtable quickdraw/mksspairtable/mksspairtable.c)
-add_custom_command(OUTPUT seedtables.ctable COMMAND mkseedtables > seedtables.ctable)
-add_custom_command(OUTPUT ultable.ctable COMMAND mkultable > ultable.ctable)
-add_custom_command(OUTPUT sspairtable.ctable COMMAND mksspairtable > sspairtable.ctable)
+add_custom_command(OUTPUT seedtables.ctable
+    DEPENDS mkseedtables COMMAND $<TARGET_FILE:mkseedtables> > seedtables.ctable)
+add_custom_command(OUTPUT ultable.ctable
+    DEPENDS mkultable COMMAND $<TARGET_FILE:mkultable> > ultable.ctable)
+add_custom_command(OUTPUT sspairtable.ctable
+    DEPENDS mksspairtable COMMAND $<TARGET_FILE:mksspairtable> > sspairtable.ctable)
 list(APPEND GENERATED_FILES seedtables.ctable ultable.ctable sspairtable.ctable)
 
 add_custom_command(OUTPUT rawpatstubs.ctable
@@ -462,18 +453,20 @@ set(vdriver_sources
     )
 source_group(VDriver FILES ${vdriver_sources})
 
-set(control_sources
-        control/controlserver.h
-        control/controlserver.cpp
-        control/controlops.h
-        control/controlops.cpp
-        control/jobqueue.h
-        control/jobqueue.cpp
-        control/keymap.h
-        control/keymap.cpp
-        control/thread_util.h
-    )
-source_group(Control FILES ${control_sources})
+if(PARAMAC_ENABLE_CONTROL)
+    set(control_sources
+            control/controlserver.h
+            control/controlserver.cpp
+            control/controlops.h
+            control/controlops.cpp
+            control/jobqueue.h
+            control/jobqueue.cpp
+            control/keymap.h
+            control/keymap.cpp
+            control/thread_util.h
+        )
+    source_group(Control FILES ${control_sources})
+endif()
 
 set(mman_sources
     mman/memsize.h
@@ -558,12 +551,13 @@ set(util_sources
 
 source_group(Util FILES ${util_sources})
 
-set(debug_sources
-    debug/mon_debugger.h
-    debug/mon_debugger.cpp
-)
-
-source_group(Debugger FILES ${debug_sources})
+if(PARAMAC_ENABLE_CXMON)
+    set(debug_sources
+        debug/mon_debugger.h
+        debug/mon_debugger.cpp
+    )
+    source_group(Debugger FILES ${debug_sources})
+endif()
 
 
 set(mpw_sources
@@ -665,13 +659,21 @@ target_include_directories(romlib PUBLIC . include/ ${CMAKE_CURRENT_BINARY_DIR}/
 target_include_directories(romlib PUBLIC config/os/${HOST_OS})
 
 
-target_link_libraries(romlib lmdb)
-
-target_link_libraries(romlib executor-tracy)
-
-target_link_libraries(romlib Threads::Threads syn68k PowerCore mon)
-
-target_link_libraries(romlib Boost::filesystem Boost::json)  # mxe doesn't like this
+target_compile_definitions(romlib PUBLIC
+    PARAMAC_PTOS=$<BOOL:${PARAMAC_PTOS}>
+    PARAMAC_ENABLE_LMDB=$<BOOL:${PARAMAC_ENABLE_LMDB}>
+    PARAMAC_ENABLE_CXMON=$<BOOL:${PARAMAC_ENABLE_CXMON}>
+    PARAMAC_ENABLE_CONTROL=$<BOOL:${PARAMAC_ENABLE_CONTROL}>)
+target_link_libraries(romlib Threads::Threads syn68k PowerCore executor-tracy Boost::filesystem)
+if(PARAMAC_ENABLE_LMDB)
+    target_link_libraries(romlib lmdb)
+endif()
+if(PARAMAC_ENABLE_CXMON)
+    target_link_libraries(romlib mon)
+endif()
+if(PARAMAC_ENABLE_CONTROL)
+    target_link_libraries(romlib Boost::json)
+endif()
 if(WIN32 AND NOT MSVC)
     # mingw build.
     # Boost's 'superior' build system doesn't manage library dependencies correctly
@@ -679,7 +681,9 @@ if(WIN32 AND NOT MSVC)
     target_link_libraries(romlib bcrypt)
     # Boost.Asio's Windows backend is Winsock (controlserver.cpp), and MinGW has
     # no autolink pragmas.  mswsock provides AcceptEx.
-    target_link_libraries(romlib ws2_32 mswsock)
+    if(PARAMAC_ENABLE_CONTROL)
+        target_link_libraries(romlib ws2_32 mswsock)
+    endif()
 endif()
 
 target_link_libraries(romlib resources)
@@ -730,8 +734,18 @@ message("All Front Ends: ${FRONT_ENDS}")
 message("Built Front Ends: ${BUILT_FRONT_ENDS}")
 list(GET BUILT_FRONT_ENDS 0 DEFAULT_FRONT_END)
 message("Default Front End: ${DEFAULT_FRONT_END}")
-if(APPLE AND NOT ${DEFAULT_FRONT_END} STREQUAL headless)
+if(PARAMAC_PTOS)
+    set_target_properties(executor-${DEFAULT_FRONT_END} PROPERTIES OUTPUT_NAME paramac)
+elseif(APPLE AND NOT ${DEFAULT_FRONT_END} STREQUAL headless)
     set_target_properties(executor-${DEFAULT_FRONT_END} PROPERTIES OUTPUT_NAME "Executor 2000")
 else()
     set_target_properties(executor-${DEFAULT_FRONT_END} PROPERTIES OUTPUT_NAME executor)
+endif()
+
+if(PARAMAC_BUILD_TESTS AND TARGET executor-headless)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME paramac.headless_launch
+        COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/headless_smoke.py"
+                --executor $<TARGET_FILE:executor-headless>)
+    set_tests_properties(paramac.headless_launch PROPERTIES TIMEOUT 110)
 endif()

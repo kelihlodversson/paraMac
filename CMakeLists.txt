@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.12...3.17)
+cmake_minimum_required(VERSION 3.18)
 
 if(${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_BINARY_DIR})
     message(FATAL_ERROR "In-source build not allowed (for your own good)")
@@ -7,16 +7,42 @@ endif()
 # Use packaged CMake modules for use with find_package(...), if and as needed
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR}/cmake)
 
-project(Executor2000 VERSION 0.1.0)
-
-if( NOT EXISTS "${CMAKE_SOURCE_DIR}/syn68k/CMakeLists.txt" )
-    message( FATAL_ERROR
-        "The git submodule 'syn68k' is not available. Please run\n"
-        "git submodule update --init --recursive" )
+option(PARAMAC_HOST_TOOLS_ONLY "Build native source generators only" OFF)
+option(PARAMAC_HOST_DEVELOPMENT "Enable hosted builds for development and tests" OFF)
+if(PARAMAC_HOST_TOOLS_ONLY AND (CMAKE_TOOLCHAIN_FILE OR DEFINED ENV{CMAKE_TOOLCHAIN_FILE}))
+    message(FATAL_ERROR "Use a separate native build directory for PARAMAC_HOST_TOOLS_ONLY")
+endif()
+if(NOT PARAMAC_HOST_TOOLS_ONLY AND NOT PARAMAC_HOST_DEVELOPMENT
+   AND NOT CMAKE_TOOLCHAIN_FILE AND NOT DEFINED ENV{CMAKE_TOOLCHAIN_FILE})
+    set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ptos-x32.cmake" CACHE FILEPATH
+        "Toolchain for the supported pTOS runtime")
 endif()
 
+project(ParaMac VERSION 0.1.0)
 
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(CMAKE_SYSTEM_NAME STREQUAL pTOS)
+    include(cmake/CheckPTOS.cmake)
+    set(PARAMAC_PTOS ON)
+elseif(NOT PARAMAC_HOST_DEVELOPMENT AND NOT PARAMAC_HOST_TOOLS_ONLY)
+    message(FATAL_ERROR "Runtime builds target pTOS. Use PARAMAC_HOST_DEVELOPMENT for host-side tests.")
+endif()
+
+include(cmake/HostGenerators.cmake)
+if(PARAMAC_HOST_TOOLS_ONLY)
+    return()
+endif()
+
+option(PARAMAC_ENABLE_CXMON "Build the GPL-2.0-or-later debugger and disassembler" OFF)
+option(PARAMAC_ENABLE_CONTROL "Build the hosted agent control server and MCP client" OFF)
+if(PARAMAC_PTOS)
+    set(lmdb_default OFF)
+else()
+    set(lmdb_default ON)
+endif()
+option(PARAMAC_ENABLE_LMDB "Persist LocalVolume file IDs using LMDB" ${lmdb_default})
+option(PARAMAC_BUILD_TESTS "Build host-side regression tests" ${PARAMAC_HOST_DEVELOPMENT})
 
 if(WIN32)
     add_compile_definitions(
@@ -46,23 +72,32 @@ if((APPLE OR NOT UNIX) AND NOT NO_STATIC_BOOST)
 endif()
 add_compile_definitions(BOOST_ALL_NO_LIB)
 
-configure_file(lmdbxx/lmdb++.h lmdbxx/lmdb++.h COPYONLY)
-add_library(lmdb
-    lmdb/libraries/liblmdb/lmdb.h lmdb/libraries/liblmdb/mdb.c
-    lmdb/libraries/liblmdb/midl.h lmdb/libraries/liblmdb/midl.c
-    lmdbxx/lmdb++.h)
-target_include_directories(lmdb PUBLIC lmdb/libraries/liblmdb ${CMAKE_CURRENT_BINARY_DIR}/lmdbxx/)
+set(boost_components filesystem program_options)
+if(PARAMAC_ENABLE_CONTROL)
+    list(APPEND boost_components json)
+endif()
+find_package(Boost REQUIRED CONFIG COMPONENTS ${boost_components})
+
+if(PARAMAC_ENABLE_LMDB)
+    configure_file(lmdbxx/lmdb++.h lmdbxx/lmdb++.h COPYONLY)
+    add_library(lmdb
+        lmdb/libraries/liblmdb/lmdb.h lmdb/libraries/liblmdb/mdb.c
+        lmdb/libraries/liblmdb/midl.h lmdb/libraries/liblmdb/midl.c
+        lmdbxx/lmdb++.h)
+    target_include_directories(lmdb PUBLIC lmdb/libraries/liblmdb ${CMAKE_CURRENT_BINARY_DIR}/lmdbxx/)
+endif()
 
 include(cmrc/CMakeRC.cmake)
+if(NOT PARAMAC_PTOS)
+    set(browser_resources res/Browser res/Browser.ad res/godata.sav)
+endif()
 cmrc_add_resource_library(resources
         WHENCE res
         res/System
         res/System.ad
-        res/Browser
-        res/Browser.ad
+        ${browser_resources}
         res/Printer
         res/Printer.ad
-        res/godata.sav
         res/printdef.ini
         res/printers.ini
 
@@ -71,12 +106,24 @@ cmrc_add_resource_library(resources
         res/about/3_Tips.txt
     )
 
-add_subdirectory(syn68k)
-add_subdirectory(PowerCore)
-add_subdirectory(cxmon)
+include(cmake/GuestCPUs.cmake)
+if(PARAMAC_ENABLE_CXMON)
+    add_subdirectory(cxmon)
+endif()
 add_subdirectory(src)
-add_subdirectory(tools)
-add_subdirectory(tests)
+if(PARAMAC_ENABLE_CXMON OR PARAMAC_ENABLE_CONTROL)
+    add_subdirectory(tools)
+endif()
+if(PARAMAC_BUILD_TESTS)
+    if(CMAKE_CROSSCOMPILING)
+        message(FATAL_ERROR "The hosted CTest suite requires a native test build")
+    endif()
+    add_subdirectory(tests)
+endif()
+
+if(PARAMAC_PTOS)
+    return()
+endif()
 
 macro(install_qt5_plugin _qt_plugin_name _qt_plugins_var _prefix)
     get_target_property(_qt_plugin_path "${_qt_plugin_name}" LOCATION)
@@ -94,14 +141,12 @@ macro(install_qt5_plugin _qt_plugin_name _qt_plugins_var _prefix)
     endif()
 endmacro()
 
-find_package(Qt6 COMPONENTS Gui)
-find_package(Boost CONFIG)
-
 set(DIRS)
 list(APPEND DIRS ${CMAKE_BINARY_DIR})
 list(APPEND DIRS ${Boost_LIBRARY_DIRS})
 
 if(TARGET front-end-qt)
+    find_package(Qt6 COMPONENTS Gui REQUIRED)
     get_target_property(QT_GUI_LOCATION Qt6::Gui LOCATION)
     get_filename_component(QT_GUI_LOCATION "${QT_GUI_LOCATION}" PATH)
     list(APPEND DIRS ${QT_GUI_LOCATION})

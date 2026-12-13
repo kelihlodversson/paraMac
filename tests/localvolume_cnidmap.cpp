@@ -6,7 +6,9 @@
 #include "gtest/gtest.h"
 
 #include <file/localvolume/cnidmapper.h>
+#if PARAMAC_ENABLE_LMDB
 #include <file/localvolume/lmdbcnidmapper.h>
+#endif
 #include <file/localvolume/simplecnidmapper.h>
 #include <rsys/filesystem.h>
 
@@ -105,6 +107,7 @@ void exerciseBackend(CNIDMapper& backend)
     EXPECT_FALSE(backend.get(a).has_value());
 }
 
+#if PARAMAC_ENABLE_LMDB
 class LMDBFixture : public ::testing::Test
 {
 protected:
@@ -122,6 +125,7 @@ protected:
         fs::remove_all(root_, ec);
     }
 };
+#endif
 }
 
 TEST(CNIDMapperContract, Simple)
@@ -130,6 +134,7 @@ TEST(CNIDMapperContract, Simple)
     exerciseBackend(backend);
 }
 
+#if PARAMAC_ENABLE_LMDB
 TEST_F(LMDBFixture, Contract)
 {
     LMDBCNIDMapper backend(root_, makeName("contract"));
@@ -201,3 +206,5 @@ TEST_F(LMDBFixture, TransactionRollsBackOnException)
     EXPECT_FALSE(backend.getChild(2, "a").has_value());
     EXPECT_TRUE(backend.getChildren(2).empty());
 }
+
+#endif

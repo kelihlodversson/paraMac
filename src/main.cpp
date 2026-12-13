@@ -95,17 +95,23 @@ namespace pox = program_options_extended;
 
 
 static bool use_native_code_p = true;
+#if PARAMAC_ENABLE_CXMON
 static bool breakOnProcessStart = false;
+static std::vector<std::string> debugCommands;
+#endif
 static bool logtraps = false;
 static std::string logTrapFilter;
 static int unresponsive_timeout_ticks = 60;
 static bool mouse_capture_enabled = true;
-static std::vector<std::string> debugCommands;
 static std::string keyboard;
 static bool list_keyboards_p = false;
 
+#if PARAMAC_ENABLE_CONTROL
 /* Empty means no agent control socket. */
 static std::string controlEndpoint;
+#endif
+
+static bool flag_direct = false;
 
 static bool flag_headless = false;
 static std::optional<fs::path> flag_record, flag_playback;
@@ -232,10 +238,13 @@ static std::vector<std::string> parseCommandLine(int& argc, char **argv)
 #else
         ("headless", po::bool_switch(&flag_headless), "disable all graphics output")
 #endif
+        ("direct", po::bool_switch(&flag_direct), "require a Macintosh application and exit when it quits")
         ("record", po::value(&flag_record), "record events to file")
         ("playback", po::value(&flag_playback), "play back events from file")
+#if PARAMAC_ENABLE_CONTROL
         ("control", po::value(&controlEndpoint),
             "expose an agent control socket: auto, unix:<path>, or tcp:<host>:<port>")
+#endif
         ("no-suspend-events", pox::inverted_bool_switch(&send_suspend_resume_events),
             "do not tell the application that Executor went to the background, so an "
             "agent can keep driving an interactive session without the application "
@@ -253,8 +262,10 @@ static std::vector<std::string> parseCommandLine(int& argc, char **argv)
     debugging.add_options()
         ("logtraps", po::bool_switch(&logtraps), "print all operating system and toolbox calls and their arguments")
         ("logtraps-filter", po::value(&logTrapFilter), "with --logtraps, restrict output to trap names matching these comma-separated wildcards (e.g. \"PB*,FS*,HOpen*\")")
+#if PARAMAC_ENABLE_CXMON
         ("break", po::bool_switch(&breakOnProcessStart), "break into debugger at program start")
         ("debug-cmd", po::value(&debugCommands), "run a debugger command at startup (e.g. \"atb \\\"PBGetFInfo/PBHGetFInfo\\\"\"); may be repeated")
+#endif
         ("debug", po::value<std::string>()->notifier([](const std::string& s) {
             if (!error_parse_option_string(s.c_str()))
                 throw SilentBadArgException();
@@ -468,7 +479,16 @@ int main(int argc, char **argv)
     checkBadArgs(remainingArgs);
     argsHack = remainingArgs;
 
-    auto executorThread = std::thread([&] {
+    const bool direct = PARAMAC_PTOS || flag_direct;
+    if(direct && remainingArgs.empty())
+    {
+        fprintf(stderr, "%s: a Macintosh application path is required\n", ROMlib_appname.c_str());
+        return EXIT_FAILURE;
+    }
+    ROMlib_exit = direct;
+
+    int exitStatus = EXIT_SUCCESS;
+    auto runExecutor = [&] {
         tracy::SetThreadName("emulator");
         try
         {
@@ -524,7 +544,13 @@ int main(int argc, char **argv)
                     display_keyboard_choices();
             }
 
-            InitAppFiles(remainingArgs);
+            if(!InitAppFiles(remainingArgs, direct))
+            {
+                fprintf(stderr, "%s: cannot open '%s' as a Macintosh application\n",
+                        ROMlib_appname.c_str(), remainingArgs.front().c_str());
+                exitStatus = EXIT_FAILURE;
+                throw ExitToShellException();
+            }
 
             InitFonts();
 
@@ -549,24 +575,32 @@ int main(int argc, char **argv)
 
             set_refresh_rate(ROMlib_refresh);
 
+#if PARAMAC_ENABLE_CXMON
             InitMonDebugger();
             base::Debugger::instance->setBreakOnProcessEntry(breakOnProcessStart);
             RunDebuggerCommands(debugCommands);
+#endif
 
+#if PARAMAC_ENABLE_CONTROL
             /* Start the control socket only now: its existence means the
              * session is usable, so no readiness handshake is needed. */
             control::startServer(controlEndpoint);
+#endif
 
             executor_main();
             ExitToShell();
         }
-        catch(const ExitToShellException& e)
+        catch(const ExitToShellException&)
         {
+            if(direct && ROMlib_launch_failure != launch_no_failure)
+                exitStatus = EXIT_FAILURE;
         }
 
+#if PARAMAC_ENABLE_CONTROL
         /* Stop answering control requests; queued commands are cancelled, not
          * completed (see docs/ai/2026-11-06-agent-control-design.md). */
         control::requestStop();
+#endif
 
         vdriver->endEventLoop();
 
@@ -574,17 +608,24 @@ int main(int argc, char **argv)
          * afterwards would otherwise be delivered to another thread, whose
          * handler forwards it to our now-dead pthread_t. */
         syncint_shutdown();
-    });
+    };
 
+    // The headless driver's event loop is empty, so it needs no UI thread.
+#if PARAMAC_PTOS
+    runExecutor();
+#else
+    std::thread executorThread(runExecutor);
     vdriver->runEventLoop();
     executorThread.join();
+#endif
 
+#if PARAMAC_ENABLE_CONTROL
     /* Join the control io thread before vdriver is destroyed, so no frame read
      * can touch a freed framebuffer. */
     control::join();
+#endif
 
     vdriver.reset();
 
-    /* NOT REACHED */
-    return 0;
+    return exitStatus;
 }
