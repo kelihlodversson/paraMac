@@ -57,12 +57,25 @@ jobs:
           path: build/host/results.xml
           if-no-files-found: ignore
 
-  ptos-x32:
-    name: pTOS x32 SDK and source generation
+  ptos-sdk:
+    name: pTOS ${{ matrix.target }} SDK and source generation
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x32
+            sdk_arch: x86-64
+            sdk_root: /opt/ptos/x86_64
+          - target: arm
+            sdk_arch: arm
+            sdk_root: /opt/ptos/arm
     env:
-      PTOS_SDK_VERSION: '1.0.5'
+      PTOS_SDK_VERSION: '1.0.6'
+      PTOS_TARGET: ${{ matrix.target }}
+      PTOS_SDK_ARCH: ${{ matrix.sdk_arch }}
+      PTOS_SDK_ROOT: ${{ matrix.sdk_root }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -74,17 +87,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build \
             bison ruby perl
 
-      - name: Install the pinned x32 SDK and hosted C++ runtime
+      - name: Install the pinned SDK and hosted C++ runtime
         run: |
           package_dir=$(mktemp -d)
           cd "$package_dir"
           release_url="https://github.com/kelihlodversson/pTOS-toolchain/releases/download/v$PTOS_SDK_VERSION"
-          sdk="ptos-sdk-x86-64_${PTOS_SDK_VERSION}_amd64.deb"
-          cxx="ptos-cxx-x86-64_${PTOS_SDK_VERSION}_amd64.deb"
+          sdk="ptos-sdk-${PTOS_SDK_ARCH}_${PTOS_SDK_VERSION}_amd64.deb"
+          cxx="ptos-cxx-${PTOS_SDK_ARCH}_${PTOS_SDK_VERSION}_amd64.deb"
           for package in "$sdk" "$cxx"; do
             curl --fail --silent --show-error --location --retry 3 "$release_url/$package" -o "$package"
           done
-          sha256sum --strict --check "$GITHUB_WORKSPACE/.github/ptos-sdk-x32.sha256"
+          sha256sum --strict --check "$GITHUB_WORKSPACE/.github/ptos-sdk-$PTOS_TARGET.sha256"
           sudo apt-get install -y --no-install-recommends "./$sdk" "./$cxx"
 
       - name: Build and install native generators
@@ -96,7 +109,8 @@ jobs:
       - name: Link the C++20 probe with the pTOS SDK
         run: |
           cmake -S . -B build/ptos-preflight -G Ninja -DPARAMAC_PTOS_PREFLIGHT_ONLY=ON \
-            -DPTOS_SDK_ROOT=/opt/ptos/x86_64 \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/cmake/ptos-$PTOS_TARGET.cmake" \
+            -DPTOS_SDK_ROOT="$PTOS_SDK_ROOT" \
             -DPARAMAC_HOST_TOOLS_DIR="$GITHUB_WORKSPACE/build/host-tools/install/bin"
 
       - name: Generate the Toolbox, QuickDraw and guest CPU sources

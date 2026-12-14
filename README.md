@@ -66,8 +66,9 @@ Wolfgang Thaller (https://github.com/autc04) subsequently took over maintenance 
 Building and Running
 --------------------
 
-CMake selects the headless pTOS x32 target by default. The native executable
-requires pTOS SDK 1.0.5 with its hosted C++20 component. See the
+M1 targets headless pTOS x32 and ARM. CMake defaults to x32 and provides
+`cmake/ptos-arm.cmake` for ARM. Both require pTOS SDK 1.0.6 with its
+hosted C++20 component. See the
 [M1 build and test workflow](docs/ptos-m1.md) for generator build instructions,
 host regression tests, and the remaining work for a native executable.
 
