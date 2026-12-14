@@ -106,6 +106,29 @@ cmake --build build/host-test --parallel
 ctest --test-dir build/host-test -LE xfail --output-on-failure
 ```
 
+## Continuous integration
+
+[ParaMac CI](../.github/workflows/build.yml) uses Linux build hosts. The headless
+regression runs the 68k launch fixture and the CTest suite with LMDB enabled
+and disabled. The x32 job uses checksummed SDK 1.0.5 Debian packages. It links
+the C++20 exception probe with the pTOS toolchain and generates Toolbox,
+QuickDraw and both guest CPU sources using native tools.
+
+After installing the host generators, reproduce the x32 job with Ninja and
+the SDK installed under `/opt/ptos/x86_64`.
+
+```sh
+cmake -S . -B build/ptos-preflight -G Ninja -DPARAMAC_PTOS_PREFLIGHT_ONLY=ON \
+  -DPTOS_SDK_ROOT=/opt/ptos/x86_64 \
+  -DPARAMAC_HOST_TOOLS_DIR="$PWD/build/host-tools/install/bin"
+cmake --build build/ptos-preflight --target paramac-generated-sources \
+  syn68k/runtime/syn68k.c PowerCore/generated.interpret1.h
+```
+
+The full ParaMac cross-build still requires the target libraries and platform
+adapters listed above. The native Macintosh application test in QEMU remains
+pending.
+
 ## Licenses
 
 | Dependency | License or provenance |
