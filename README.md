@@ -67,9 +67,9 @@ Building and Running
 --------------------
 
 CMake selects the headless pTOS x32 target by default. The native executable
-requires a hosted C++20 runtime for pTOS x32, which the current SDK does not
-provide. See the [M1 build and test workflow](docs/ptos-m1.md) for generator
-build instructions, host regression tests, and remaining target dependencies.
+requires pTOS SDK 1.0.5 with its hosted C++20 component. See the
+[M1 build and test workflow](docs/ptos-m1.md) for generator build instructions,
+host regression tests, and the remaining work for a native executable.
 
 For existing Executor builds on Linux, macOS or Windows, including Qt, SDL, X11, Wayland and Nix instructions, refer to the [parent project documentation](https://github.com/autc04/executor).
 

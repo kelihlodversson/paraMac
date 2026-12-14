@@ -26,5 +26,6 @@ check_cxx_source_compiles([=[
 if(NOT PARAMAC_PTOS_CXX_LINKS)
     message(FATAL_ERROR
         "The pTOS x32 compiler cannot compile and link a C++20 program with exceptions. "
-        "Install a pTOS x32 C++ standard library and runtime. See docs/ptos-m1.md.")
+        "Install the hosted C++ component matching the SDK (ptos-cxx-x86-64 on Debian). "
+        "See docs/ptos-m1.md.")
 endif()

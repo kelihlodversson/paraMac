@@ -77,12 +77,10 @@
 
 #include <ctype.h>
 
-#if !defined(_WIN32)
-#include <sys/wait.h>
-#endif
-
 #include <vector>
+#if !PARAMAC_PTOS
 #include <thread>
+#endif
 #include <cstdlib>
 
 #include <iostream>
@@ -429,6 +427,9 @@ static std::vector<std::string> parseCommandLine(int& argc, char **argv)
 
 extern std::vector<std::string> argsHack;
 
+#if PARAMAC_PTOS
+extern "C"  // The SDK's native ELF startup calls the C entry point.
+#endif
 int main(int argc, char **argv)
 {
 #if defined(__linux__) && defined(PERSONALITY_HACK)
