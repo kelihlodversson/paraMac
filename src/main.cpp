@@ -61,7 +61,7 @@
 #include <debug/mon_debugger.h>
 #include <PowerCore.h>
 #include <vdriver/eventrecorder.h>
-#include <commandline/program_options_extended.h>
+#include <commandline/command_line.h>
 #include <commandline/option_arguments.h>
 
 #ifndef HEADLESS_ONLY
@@ -87,10 +87,6 @@
 
 using namespace Executor;
 using namespace std;
-
-namespace po = boost::program_options;
-namespace pox = program_options_extended;
-
 
 static bool use_native_code_p = true;
 #if PARAMAC_ENABLE_CXMON
@@ -168,107 +164,109 @@ struct SilentBadArgException {};
 
 static std::vector<std::string> parseCommandLine(int& argc, char **argv)
 {
-    po::options_description desc;
+    CommandLine options;
 
     bool modeHelp = false, modeKeyboards = false, modeVersion = false;
 
-    po::options_description modes("Getting Information");
-    modes.add_options()
-        ("help,h", po::bool_switch(&modeHelp), "display help message")
-        ("version,v", po::bool_switch(&modeVersion), "display version")
-        ("keyboards", po::bool_switch(&modeKeyboards), "display all supported keyboard layouts")
-        ;
-    desc.add(modes);
- 
-    po::options_description screen("Screen");
-    screen.add_options()
-        ("bpp", pox::value(&flag_bpp)->validator([](int d) {
-            return !(d > 32 || d < 1 || (d & (d-1)));
-        }), "screen depth (1,2,4,8,16,32)")
-        ("size", pox::value<Size2D>()
-            ->validator([](Size2D s) {
-                return s.width >= 512 && s.height >= 342;
-            })
-            ->notifier([](Size2D s) {
-                flag_width = s.width;
-                flag_height = s.height;
-            })
-        , "screen size in pixels")
-        ("scale", pox::value(&screen_scale)->validator([](double s) {
-                return s > 0;
-            }),
-            "display scale relative to a standard (non-high-DPI) display. "
+    options.group("Getting Information");
+    options.flag("help,h", modeHelp, "display help message");
+    options.flag("version,v", modeVersion, "display version");
+    options.flag("keyboards", modeKeyboards, "display all supported keyboard layouts");
+
+    options.group("Screen");
+    options.value<int>("bpp", "screen depth (1,2,4,8,16,32)",
+        [](int value) {
+            if(value < 1 || value > 32 || (value & (value - 1)))
+                return false;
+            flag_bpp = value;
+            return true;
+        });
+    options.value<Size2D>("size", "screen size in pixels",
+        [](Size2D value) {
+            if(value.width < 512 || value.height < 342)
+                return false;
+            flag_width = value.width;
+            flag_height = value.height;
+            return true;
+        });
+    options.value<double>("scale", "display scale relative to a standard (non-high-DPI) display. "
             "The default of 1 shows one emulated pixel per host pixel on a "
             "standard display and two per host pixel on a high-DPI display; "
             "1.5 gives 3x on high-DPI and 1x on standard displays; 2 gives "
-            "4x on high-DPI and 2x on standard displays.")
-        ("grayscale", po::bool_switch(&flag_grayscale), "grayscale graphics (for use with --bpp 2,4,8)");
-    desc.add(screen);
+            "4x on high-DPI and 2x on standard displays.",
+        [](double value) {
+            if(!(value > 0))
+                return false;
+            screen_scale = value;
+            return true;
+        });
+    options.flag("grayscale", flag_grayscale, "grayscale graphics (for use with --bpp 2,4,8)");
 
 
-    po::options_description printing("Printing");
-    printing.add_options()
-        ("print", po::bool_switch(&ROMlib_print), "tell emulated application to print the specified document(s)")
-        ("cities", pox::inverted_bool_switch(&ROMlib_fontsubstitution), "do not substitute standard PostScript fonts for classic Mac fonts")
-        ("prvers", pox::value<VersionNumber>()
-            ->validator([](VersionNumber v) {
-                return v.minor < 10 && v.patch == 0;
-            })
-            ->notifier([](VersionNumber v) {
-                ROMlib_PrDrvrVers = v.major * 10 + v.minor;
-            })
-        , "printer driver version to report to the application")
-        ("prres", pox::value<Size2D>()
-            ->validator([](Size2D s) {
-                return s.width >= 60 && s.height >= 60;
-            })
-            ->notifier([](Size2D s) {
-                ROMlib_optional_res_x = s.width;
-                ROMlib_optional_res_y = s.height;
-            })
-        , "printer resolution");
-    desc.add(printing);
+    options.group("Printing");
+    options.flag("print", ROMlib_print, "tell emulated application to print the specified document(s)");
+    options.flag("cities", ROMlib_fontsubstitution, "do not substitute standard PostScript fonts for classic Mac fonts", false);
+    options.value<VersionNumber>("prvers", "printer driver version to report to the application",
+        [](VersionNumber value) {
+            if(value.minor >= 10 || value.patch != 0)
+                return false;
+            ROMlib_PrDrvrVers = value.major * 10 + value.minor;
+            return true;
+        });
+    options.value<Size2D>("prres", "printer resolution",
+        [](Size2D value) {
+            if(value.width < 60 || value.height < 60)
+                return false;
+            ROMlib_optional_res_x = value.width;
+            ROMlib_optional_res_y = value.height;
+            return true;
+        });
 
-    po::options_description testing("Automated Testing");
-    testing.add_options()
+    options.group("Automated Testing");
 #ifdef HEADLESS_ONLY
-        ("headless", po::bool_switch(&flag_headless), "disable all graphics output (always on in this build)")
+    options.flag("headless", flag_headless, "disable all graphics output (always on in this build)");
 #else
-        ("headless", po::bool_switch(&flag_headless), "disable all graphics output")
+    options.flag("headless", flag_headless, "disable all graphics output");
 #endif
-        ("direct", po::bool_switch(&flag_direct), "require a Macintosh application and exit when it quits")
-        ("record", po::value(&flag_record), "record events to file")
-        ("playback", po::value(&flag_playback), "play back events from file")
+    options.flag("direct", flag_direct, "require a Macintosh application and exit when it quits");
+    options.value<fs::path>("record", "record events to file",
+        [&](fs::path value) {
+            flag_record = std::move(value);
+            return true;
+        });
+    options.value<fs::path>("playback", "play back events from file",
+        [&](fs::path value) {
+            flag_playback = std::move(value);
+            return true;
+        });
 #if PARAMAC_ENABLE_CONTROL
-        ("control", po::value(&controlEndpoint),
-            "expose an agent control socket: auto, unix:<path>, or tcp:<host>:<port>")
+    options.store("control", controlEndpoint, "expose an agent control socket: auto, unix:<path>, or tcp:<host>:<port>");
 #endif
-        ("no-suspend-events", pox::inverted_bool_switch(&send_suspend_resume_events),
-            "do not tell the application that Executor went to the background, so an "
+    options.flag("no-suspend-events", send_suspend_resume_events, "do not tell the application that Executor went to the background, so an "
             "agent can keep driving an interactive session without the application "
             "deactivating its windows.  Held keys and the mouse button are still "
             "released, with the key-up and mouse-up events the application would have "
-            "received")
-        ("timewarp", pox::value<Ratio>()
-            ->validator([](Ratio r) { return r.numer > 0 && r.denom > 0; })
-            ->notifier([&](Ratio r) { ROMlib_SetTimewarp(r.numer, r.denom); })
-        , "speed up or slow down time")
-        ;
-    desc.add(testing);
+            "received", false);
+    options.value<Ratio>("timewarp", "speed up or slow down time",
+        [](Ratio value) {
+            if(value.numer <= 0 || value.denom <= 0)
+                return false;
+            ROMlib_SetTimewarp(value.numer, value.denom);
+            return true;
+        });
 
-    po::options_description debugging("Debugging");
-    debugging.add_options()
-        ("logtraps", po::bool_switch(&logtraps), "print all operating system and toolbox calls and their arguments")
-        ("logtraps-filter", po::value(&logTrapFilter), "with --logtraps, restrict output to trap names matching these comma-separated wildcards (e.g. \"PB*,FS*,HOpen*\")")
+    options.group("Debugging");
+    options.flag("logtraps", logtraps, "print all operating system and toolbox calls and their arguments");
+    options.store("logtraps-filter", logTrapFilter, "with --logtraps, restrict output to trap names matching these comma-separated wildcards (e.g. \"PB*,FS*,HOpen*\")");
 #if PARAMAC_ENABLE_CXMON
-        ("break", po::bool_switch(&breakOnProcessStart), "break into debugger at program start")
-        ("debug-cmd", po::value(&debugCommands), "run a debugger command at startup (e.g. \"atb \\\"PBGetFInfo/PBHGetFInfo\\\"\"); may be repeated")
+    options.flag("break", breakOnProcessStart, "break into debugger at program start");
+    options.value<std::string>("debug-cmd", "run a debugger command at startup (e.g. \"atb \\\"PBGetFInfo/PBHGetFInfo\\\"\"); may be repeated",
+        [](std::string value) {
+            debugCommands.push_back(std::move(value));
+            return true;
+        }, std::nullopt, true);
 #endif
-        ("debug", po::value<std::string>()->notifier([](const std::string& s) {
-            if (!error_parse_option_string(s.c_str()))
-                throw SilentBadArgException();
-        }), 
-            "enable certain debugging output and consistency checks.  This "
+    options.value<std::string>("debug", "enable certain debugging output and consistency checks.  This "
             "is primarily used by ARDI developers, but we are making it "
             "available during the pre-beta period to expert users.  The next "
             "argument must be a list of comma-separated words describing which "
@@ -287,116 +285,86 @@ static std::vector<std::string> parseCommandLine(int& argc, char **argv)
             "\"unimplemented\" enables warnings for unimplemented traps, "
             "\"segfault\" reports the guest address (and, with instruction "
             "tracking, the guest PC) when emulated code faults.  "
-            "Example: \"executor -debug unimp,trace\""
-        )
-        ;
-    desc.add(debugging);
+            "Example: \"executor -debug unimp,trace\"",
+        [](const std::string& value) {
+            if(!error_parse_option_string(value.c_str()))
+                throw SilentBadArgException();
+            return true;
+        });
 
 
-    po::options_description emulation("Emulation");
-    emulation.add_options()
-        ("ppc", po::bool_switch(&ROMlib_prefer_ppc), "prefer PowerPC code in FAT binaries")
+    options.group("Emulation");
+    options.flag("ppc", ROMlib_prefer_ppc, "prefer PowerPC code in FAT binaries");
 #ifdef GENERATE_NATIVE_CODE
-        ("no-jit", pox::inverted_bool_switch(&use_native_code_p), "enable JIT compiler")
+    options.flag("no-jit", use_native_code_p, "enable JIT compiler", false);
 #endif
-        /* TODO: ("memory", po::value<std::size_t>()->notify([](size_t x) { std::cout << "a\n"; }), 
-            "specify the total memory you want reserved for use by the programs "
-            "run under Executor and for Executor's internal system software.  "
-            "For example, \"executor -memory 5.5M\" would "
-            "make five and a half megabytes available to the virtual machine.  "
-            "Executor will require extra memory above and beyond this amount "
-            "for other uses."
-        )*/
-        ("applzone", pox::value<MemorySize>(&ROMlib_applzone_size), 
-            "specify the memory to allocate for the application being run, "
+    options.value<MemorySize>("applzone", "specify the memory to allocate for the application being run, "
             "e.g. \"executor -applzone 4M\" would make four megabytes "
             "of RAM available to the application.  \"applzone\" stands for "
-            "\"application zone\".")
-        ("syszone", pox::value(&ROMlib_syszone_size),
-            "like -applzone, but specifies the amount of memory to make "
-            "available to Executor's internal system software."
-        )
-        ("stack", pox::value(&ROMlib_stack_size), 
-            "like -applzone, but specifies the amount of stack memory to allocate."
-        )
-        ("system", pox::value<VersionNumber>()
-            ->validator([](VersionNumber v) {
-                return v.major < 10 && v.minor < 16 && v.patch < 16;
-            }) 
-            ->notifier([](VersionNumber v) {
-                system_version = CREATE_SYSTEM_VERSION(v.major, v.minor, v.patch);
-            })
-        , "specify the system version that executor reports to applications")
-        ;
-    desc.add(emulation);
+            "\"application zone\".",
+        [](MemorySize value) {
+            ROMlib_applzone_size = value.size;
+            return true;
+        });
+    options.store("syszone", ROMlib_syszone_size, "like -applzone, but specifies the amount of memory to make "
+            "available to Executor's internal system software.");
+    options.store("stack", ROMlib_stack_size, "like -applzone, but specifies the amount of stack memory to allocate.");
+    options.value<VersionNumber>("system", "specify the system version that executor reports to applications",
+        [](VersionNumber value) {
+            if(value.major >= 10 || value.minor >= 16 || value.patch >= 16)
+                return false;
+            system_version = CREATE_SYSTEM_VERSION(value.major, value.minor, value.patch);
+            return true;
+        });
 
-    po::options_description sound("Sound");
-    sound.add_options()
-        ("nosound", pox::inverted_bool_switch(&sound_disabled_p), "disabe sound output")
-        ;
-    desc.add(sound);
+    options.group("Sound");
+    options.flag("nosound", sound_disabled_p, "disabe sound output", false);
 
-    po::options_description misc("Miscellaneous");
-    misc.add_options()
-        ("noclock", po::bool_switch(&ROMlib_noclock), "disable timer interrupt")
-        ("speech", po::bool_switch(&ROMlib_speech_enabled), "enable speech manager (mac hosts only)")
-        ("noautorefresh", pox::inverted_bool_switch(&do_autorefresh_p), "turns off automatic detection of programs that bypass QuickDraw")
-        ("refresh", po::value(&ROMlib_refresh)
-            ->implicit_value(10),
-            "Handle programs that bypass QuickDraw, at a performance penalty."
+    options.group("Miscellaneous");
+    options.flag("noclock", ROMlib_noclock, "disable timer interrupt");
+    options.flag("speech", ROMlib_speech_enabled, "enable speech manager (mac hosts only)");
+    options.flag("noautorefresh", do_autorefresh_p, "turns off automatic detection of programs that bypass QuickDraw", false);
+    options.store("refresh", ROMlib_refresh, "Handle programs that bypass QuickDraw, at a performance penalty."
             "Follow -refresh with an number indicating how many 60ths of a second "
-            "to wait between each screen refresh, e.g. \"executor -refresh 10\".")
-        ("appearance", po::value<std::string>()->notifier([&](const std::string& s) {
-            if(!ROMlib_parse_appearance(s.c_str()))
-                throw SilentBadArgException();
-        }), "(mac or windows) specify the appearance of windows and "
+            "to wait between each screen refresh, e.g. \"executor -refresh 10\".", "10");
+    options.value<std::string>("appearance", "(mac or windows) specify the appearance of windows and "
                     "menus.  For example \"executor -appearance windows\" will make each "
-                    "window have a blue title bar")
-        ("scancodes", po::bool_switch(&ROMlib_use_scan_codes), 
-            "different form of key mapping (may be useful in "
-            "conjunction with -keyboard; not supported for all vdrivers)")
-        ("keyboard", po::value(&keyboard), "choose a specific keyboard map")
+                    "window have a blue title bar",
+        [](const std::string& value) {
+            if(!ROMlib_parse_appearance(value.c_str()))
+                throw SilentBadArgException();
+            return true;
+        });
+    options.flag("scancodes", ROMlib_use_scan_codes, "different form of key mapping (may be useful in "
+            "conjunction with -keyboard; not supported for all vdrivers)");
+    options.store("keyboard", keyboard, "choose a specific keyboard map");
 #if defined(__linux__)
-        ("nodrivesearch", po::bool_switch(&nodrivesearch_p), 
-            "Do not look for a floppy drive, CD-ROM drive or any other drive "
-            "except as specified by the MacVolumes environment variable"
-        )
+    options.flag("nodrivesearch", nodrivesearch_p, "Do not look for a floppy drive, CD-ROM drive or any other drive "
+            "except as specified by the MacVolumes environment variable");
 #endif
-        ("nobrowser", po::bool_switch(&ROMlib_nobrowser), "don't run Browser")
-        ("dont-use-inodes", po::bool_switch(&dontUseInodes),
-            "identify files by host name and kind instead of inode")
-        ("sticky", po::bool_switch(&ROMlib_sticky_menus_p), "sticky menus")
-        ("unresponsive-timeout", po::value<int>(&unresponsive_timeout_ticks)->default_value(60),
-            "number of 60ths of a second the application may go without calling "
+    options.flag("nobrowser", ROMlib_nobrowser, "don't run Browser");
+    options.flag("dont-use-inodes", dontUseInodes, "identify files by host name and kind instead of inode");
+    options.flag("sticky", ROMlib_sticky_menus_p, "sticky menus");
+    options.store("unresponsive-timeout", unresponsive_timeout_ticks, "number of 60ths of a second the application may go without calling "
             "SystemTask or WaitNextEvent before the emulator captures the mouse "
-            "(classic-Mac implicit mouse capture; 60 ticks == 1 second)")
-        ("no-mouse-capture", pox::inverted_bool_switch(&mouse_capture_enabled),
-            "do not capture the mouse when the application stops pumping events")
-        ;
-    desc.add(misc);
+            "(classic-Mac implicit mouse capture; 60 ticks == 1 second)");
+    options.flag("no-mouse-capture", mouse_capture_enabled, "do not capture the mouse when the application stops pumping events", false);
 
     std::vector<std::string> unrecognized;
 
     try
     {
-        auto parsed = po::command_line_parser(argc, argv)
-            .options(desc)
-            .allow_unregistered()
-            .run();
-        po::variables_map vm;
-        po::store(parsed, vm);
-        po::notify(vm);
+        unrecognized = options.parse(argc, argv);
 
         std::cout << argc << ":";
         for(int i = 0; i < argc; i++)
             std::cout << " " << argv[i];
         std::cout << std::endl;
 
-        unrecognized = po::collect_unrecognized(parsed.options, po::include_positional);
     }
-    catch (const po::error& err)
+    catch (const std::runtime_error& err)
     {
-        std::cerr << err.what();
+        std::cerr << err.what() << '\n';
         exit(1);
     }
     catch (const SilentBadArgException&)
@@ -408,7 +376,7 @@ static std::vector<std::string> parseCommandLine(int& argc, char **argv)
     std::cout << std::endl;
     if(modeHelp)
     {
-        std::cout << desc;
+        options.printHelp(std::cout);
         exit(0);
     }
     else if(modeVersion)

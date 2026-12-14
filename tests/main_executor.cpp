@@ -1,3 +1,5 @@
+#include "test_filename.h"
+
 #include "gtest/gtest.h"
 #include <FileMgr.h>
 #include <file/file.h>
@@ -67,12 +69,12 @@ public:
         // themselves own. InitPaths reads ExecutorDirectoryMap, so set it before
         // ROMlib_fileinit.
         tempDir = fs::current_path()
-            / fs::unique_path("temptest-%%%%-%%%%-%%%%-%%%%");
+            / Executor::Test::randomTestName("temptest-");
         fs::create_directory(tempDir);
         ExecutorTestTempDir = tempDir;
 
         const fs::path dbDir = tempDir.parent_path()
-            / fs::unique_path("cnidmap-%%%%-%%%%");
+            / Executor::Test::randomTestName("cnidmap-");
         const std::string dirMap = dbDir.string();
 #ifdef _WIN32
         _putenv_s("ExecutorDirectoryMap", dirMap.c_str());

@@ -21,13 +21,6 @@
         # the legacy MSVCRT runtime (matches MSYS2 and Windows 10+).
         winPkgs = pkgs.pkgsCross.ucrt64;
 
-        # nixpkgs' MinGW Boost build fails on Boost.Stacktrace's
-        # `from_exception` backend, which includes the POSIX-only <dlfcn.h>.
-        # Executor only needs filesystem and program_options, so skip it.
-        winBoost = winPkgs.boost.override {
-          extraB2Args = [ "--without-stacktrace" ];
-        };
-
         # nixpkgs' SDL2 is sdl2-compat, which dlopens SDL3.dll at runtime.
         # Match the override used by the sdl2-compat package itself so this
         # resolves to the exact same derivation.
@@ -74,7 +67,7 @@
               perl
               ruby
             ];
-            buildInputs = [ winBoost ] ++ buildInputs;
+            inherit buildInputs;
             hardeningDisable = [ "all" ];
             # The Qt setup hook wants an explicit choice; its wrapper is an
             # ELF-script mechanism and cannot wrap a Windows executable.
@@ -128,19 +121,19 @@
                 });
               in
               with pkgs;
-              [ qt6.qtbase boost readline SDL2 libpng ]
+              [ qt6.qtbase readline SDL2 libpng ]
               ++ lib.optionals stdenv.isLinux [ SDL wayland patchedWaylandPP ];
             src = ./.;
             hardeningDisable = [ "all" ];
-            cmakeFlags = [ "-DPARAMAC_HOST_DEVELOPMENT=ON" "-DRUN_FIXUP_BUNDLE=NO" "-DNO_STATIC_BOOST=YES" ];
+            cmakeFlags = [ "-DPARAMAC_HOST_DEVELOPMENT=ON" "-DRUN_FIXUP_BUNDLE=NO" ];
           };
           headless = pkgs.stdenv.mkDerivation {
             name = "executor2000";
             nativeBuildInputs = with pkgs; [ cmake bison perl ruby pkg-config ninja ];
             buildInputs = with pkgs;
-              [ boost readline libpng ];
+              [ readline libpng ];
             src = ./.;
-            cmakeFlags = [ "-DPARAMAC_HOST_DEVELOPMENT=ON" "-DFRONT_ENDS=headless" "-DNO_STATIC_BOOST=YES" ];
+            cmakeFlags = [ "-DPARAMAC_HOST_DEVELOPMENT=ON" "-DFRONT_ENDS=headless" ];
             hardeningDisable = [ "all" ];
           };
         }
@@ -191,7 +184,7 @@
 
         devShells.default = pkgs.mkShell {
           inputsFrom = [ self'.packages.default ];
-          packages = [ pkgs.tracy ];
+          packages = [ pkgs.tracy pkgs.asio pkgs.nlohmann_json ];
           TRACY_SOURCE_DIR = "${pkgs.tracy.src}";
           hardeningDisable = [ "all" ];
         };

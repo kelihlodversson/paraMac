@@ -64,7 +64,7 @@ void AppleDoubleItemFactory::createFile(const fs::path& path)
         // container by the gauntlet, so do not leave a half-written one behind.
         if(!existed)
         {
-            boost::system::error_code ec;
+            std::error_code ec;
             fs::remove(adpath, ec);
         }
         throw;
@@ -106,7 +106,7 @@ void AppleDoubleRep::setInfo(const ItemInfo& info)
 void AppleDoubleRep::remove()
 {
     fs::remove(item_.path());
-    boost::system::error_code ec;
+    std::error_code ec;
     fs::remove(makeADPath(scheme, item_.path()), ec);
 }
 
@@ -120,7 +120,7 @@ void AppleDoubleRep::move(const fs::path& newPath)
     FileRep::move(newPath);
 
     // A companion at a free primary name is orphaned; overwrite it.
-    boost::system::error_code ec;
+    std::error_code ec;
     fs::rename(adpathOld, adpathNew, ec);
 }
 
@@ -128,7 +128,7 @@ FileRepPtr AppleSingleItemFactory::createRepForFile(ItemCache& itemcache, FileIt
     const fs::directory_entry& e, ProbeTrace& trace)
 {
     GUEST<uint64_t> magic = 0;
-    fs::ifstream(e.path(), std::ios::binary).read((char*)&magic, 8);
+    std::ifstream(e.path(), std::ios::binary).read((char*)&magic, 8);
 
     if(magic == 0x0005160000020000)
     {
@@ -152,7 +152,7 @@ void AppleSingleItemFactory::createFile(const fs::path& path)
     {
         if(!existed)
         {
-            boost::system::error_code ec;
+            std::error_code ec;
             fs::remove(path, ec);
         }
         throw;

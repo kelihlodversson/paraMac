@@ -41,17 +41,17 @@ void BasiliskItemFactory::createFile(const fs::path& newPath)
     fs::path parentPath = newPath.parent_path();
     fs::path fn = newPath.filename();
 
-    fs::ofstream(parentPath / fn);
+    std::ofstream(parentPath / fn);
 
     fs::create_directory(parentPath / ".rsrc");
     fs::create_directory(parentPath / ".finf");
 
-    fs::ofstream rsrc(parentPath / ".rsrc" / fn, std::ios::binary);
+    std::ofstream rsrc(parentPath / ".rsrc" / fn, std::ios::binary);
     if(!rsrc)
         throw OSErrorException(ioErr);
 
     FInfo info = {};
-    fs::ofstream finf(parentPath / ".finf" / fn, std::ios::binary);
+    std::ofstream finf(parentPath / ".finf" / fn, std::ios::binary);
     finf.write((char*)&info, sizeof(info));
     if(!finf)
         throw OSErrorException(ioErr);
@@ -71,14 +71,14 @@ void BasiliskRep::getInfo(ItemInfo& info)
 {
     fs::path finf = item_.path().parent_path() / ".finf" / item_.path().filename();
 
-    fs::ifstream(finf, std::ios::binary).read((char*)&info, sizeof(info.file));
+    std::ifstream(finf, std::ios::binary).read((char*)&info, sizeof(info.file));
 }
 
 void BasiliskRep::setInfo(const ItemInfo& info)
 {
     fs::path finf = item_.path().parent_path() / ".finf" / item_.path().filename();
 
-    fs::ofstream(finf, std::ios::binary).write((char*)&info, sizeof(info.file));
+    std::ofstream(finf, std::ios::binary).write((char*)&info, sizeof(info.file));
 }
 
 void BasiliskRep::remove()
@@ -86,7 +86,7 @@ void BasiliskRep::remove()
     fs::remove(item_.path());
     fs::path rsrc = item_.path().parent_path() / ".rsrc" / item_.path().filename();
     fs::path finf = item_.path().parent_path() / ".finf" / item_.path().filename();
-    boost::system::error_code ec;
+    std::error_code ec;
     fs::remove(rsrc, ec);
     fs::remove(finf, ec);
 }
@@ -103,7 +103,7 @@ void BasiliskRep::move(const fs::path& newPath)
     FileRep::move(newPath);
 
     // A companion at a free primary name is orphaned; overwrite it.
-    boost::system::error_code ec;
+    std::error_code ec;
     fs::rename(rsrcOld, rsrcNew, ec);
     fs::rename(finfOld, finfNew, ec);
 }

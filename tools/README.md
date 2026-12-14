@@ -62,3 +62,10 @@ executor-tool --volume ~/Emulators/System753.dsk dump  'System:System Folder:Sys
 executor-tool dis out.bin 0x8c 0x120
 executor-tool --volume ~/Emulators/System753.dsk disres 'System:System Folder:System' PACK 8 0 0x60
 ```
+
+## Control server and MCP client
+
+The optional control server and MCP client require standalone Asio and
+nlohmann/json. Install `libasio-dev` and `nlohmann-json3-dev` on Debian with
+`--no-install-recommends`, then enable `PARAMAC_ENABLE_CONTROL` at configure
+time. Building the MCP client also requires `libpng-dev`.

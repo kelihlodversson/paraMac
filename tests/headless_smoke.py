@@ -81,8 +81,12 @@ def check_launch(executor):
             if result.returncode != status or not re.search(pattern, output):
                 raise SystemExit(f"Expected exit {status} and {pattern!r}. Got {result.returncode}:\n{output}")
 
-        verify(run("--logtraps", "--logtraps-filter", "SysBeep,ExitToShell", str(app)),
+        verify(run("-h"), 0, r"--logtraps-filter")
+        verify(run("--logtraps", "--logtraps-filter=SysBeep,ExitToShell",
+                   "--size", "512x342", "-applzone", "4M", "--system", "7.5.5", str(app)),
                0, r"SysBeep\(.*[\s\S]*ExitToShell\(")
+        verify(run("--bpp", "3", str(app)), 1, "invalid value .* for option '--bpp'")
+        verify(run("--system", "--logtraps", str(app)), 1, "option '--system' requires a value")
         verify(run(), 1, "a Macintosh application path is required")
         verify(run(str(root / "Missing.bin"), str(app)), 1, "cannot open .* as a Macintosh application")
         verify(run(str(text_file), str(app)), 1, "cannot open .* as a Macintosh application")

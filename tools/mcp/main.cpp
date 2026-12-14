@@ -14,14 +14,13 @@
 #include "session.h"
 #include "tools.h"
 
-#include <boost/json.hpp>
+#include <control/json.h>
 
 #include <cstdio>
 #include <exception>
 #include <iostream>
 #include <string>
 
-namespace json = boost::json;
 
 namespace Executor::mcp
 {
@@ -29,27 +28,27 @@ namespace Executor::mcp
 namespace
 {
 
-void writeMessage(const json::object &message)
+void writeMessage(const Json &message)
 {
-    std::cout << json::serialize(message) << '\n' << std::flush;
+    std::cout << message.dump() << '\n' << std::flush;
 }
 
-void writeResult(const json::value &id, json::object result)
+void writeResult(const Json &id, Json result)
 {
-    json::object message;
+    Json message = Json::object();
     message["jsonrpc"] = "2.0";
     message["id"] = id;
     message["result"] = std::move(result);
     writeMessage(message);
 }
 
-void writeError(const json::value &id, int code, const std::string &text)
+void writeError(const Json &id, int code, const std::string &text)
 {
-    json::object error;
+    Json error = Json::object();
     error["code"] = code;
     error["message"] = text;
 
-    json::object message;
+    Json message = Json::object();
     message["jsonrpc"] = "2.0";
     message["id"] = id;
     message["error"] = std::move(error);
@@ -65,43 +64,42 @@ int runMcp(ToolState &state)
         if(line.empty())
             continue;
 
-        boost::system::error_code ec;
-        json::value value = json::parse(line, ec);
+        Json value = Json::parse(line, nullptr, false);
 
-        if(ec || !value.is_object())
+        if(!value.is_object())
         {
             writeError(nullptr, -32700, "parse error");
             continue;
         }
 
-        json::object request = value.as_object();
-        json::value id = request.contains("id") ? request["id"] : json::value();
+        Json request = value;
+        Json id = request.contains("id") ? request["id"] : Json();
 
         std::string method;
         if(request.contains("method") && request["method"].is_string())
-            method = std::string(request["method"].as_string());
+            method = std::string(request["method"].get<std::string>());
 
         bool isNotification = !request.contains("id");
 
         if(method == "initialize")
         {
-            json::object result;
+            Json result = Json::object();
 
-            json::value requestedVersion;
+            Json requestedVersion;
             if(request.contains("params") && request["params"].is_object())
             {
-                const json::object &params = request["params"].as_object();
-                if(const json::value *v = params.if_contains("protocolVersion");
+                const Json &params = request["params"];
+                if(const Json *v = jsonMember(params, "protocolVersion");
                    v && v->is_string())
                     requestedVersion = *v;
             }
 
             result["protocolVersion"] = requestedVersion.is_string()
                 ? requestedVersion
-                : json::value("2025-06-18");
+                : Json("2025-06-18");
 
-            json::object capabilities;
-            capabilities["tools"] = json::object();
+            Json capabilities = Json::object();
+            capabilities["tools"] = Json::object();
             result["capabilities"] = std::move(capabilities);
 
             /* The orientation a client shows before the first tool call: the
@@ -124,7 +122,7 @@ int runMcp(ToolState &state)
                 "title only opens and closes the menu; use button_down, move, "
                 "button_up (or drag) to choose a menu item.";
 
-            json::object info;
+            Json info = Json::object();
             info["name"] = "executor-mcp";
             info["version"] = "1.0";
             result["serverInfo"] = std::move(info);
@@ -138,13 +136,13 @@ int runMcp(ToolState &state)
 
         if(method == "ping")
         {
-            writeResult(id, json::object());
+            writeResult(id, Json::object());
             continue;
         }
 
         if(method == "tools/list")
         {
-            json::object result;
+            Json result = Json::object();
             result["tools"] = toolList();
             writeResult(id, std::move(result));
             continue;
@@ -158,17 +156,17 @@ int runMcp(ToolState &state)
                 continue;
             }
 
-            const json::object &params = request["params"].as_object();
+            const Json &params = request["params"];
 
             std::string name;
-            if(const json::value *v = params.if_contains("name");
+            if(const Json *v = jsonMember(params, "name");
                v && v->is_string())
-                name = std::string(v->as_string());
+                name = std::string(v->get<std::string>());
 
-            json::object args;
-            if(const json::value *v = params.if_contains("arguments");
+            Json args = Json::object();
+            if(const Json *v = jsonMember(params, "arguments");
                v && v->is_object())
-                args = v->as_object();
+                args = *v;
 
             if(name.empty())
             {
@@ -182,9 +180,9 @@ int runMcp(ToolState &state)
             }
             catch(const std::exception &e)
             {
-                json::object result;
-                json::array content;
-                content.push_back(json::object{ { "type", "text" },
+                Json result = Json::object();
+                Json content = Json::array();
+                content.push_back(Json{ { "type", "text" },
                                                { "text", e.what() } });
                 result["content"] = std::move(content);
                 result["isError"] = true;

@@ -15,12 +15,12 @@ Two setups are supported, and the build/test commands differ slightly.
 
 - **Nix dev shell (flake + direnv).** The repo ships `flake.nix`. If a dev shell
   is available, use it: run commands as `direnv exec . <command>` (or from inside
-  `nix develop`). It provides CMake, a C++20 compiler, Qt 6, Boost, bison, perl,
+  `nix develop`). It provides CMake, a C++20 compiler, Qt 6, bison, perl,
   ruby, ninja, and the optional front-end libraries. Prefer it unless told
   otherwise.
 - **Plain environment.** A normal C/C++ toolchain plus CMake is enough. Do not
   install Nix just to work on Executor. You need CMake ≥ 3.12, a C++20 compiler,
-  Qt 6, Boost, bison, perl and ruby. SDL2/SDL, Wayland (waylandpp) and X11 are
+  Qt 6, bison, perl and ruby. SDL2/SDL, Wayland (waylandpp) and X11 are
   optional, for the extra front-ends; readline is optional, for the cxmon
   debugger.
 
@@ -87,7 +87,6 @@ separate host-tools build and cross-build prerequisites. Use
   `Executor 2000`); the others are `executor-<name>`, e.g. `executor-wayland`.
   Headless is the default in the host development configuration.
 - `-DTWENTYFOUR=YES` — 24-bit addressing (≈4 MB RAM, no PPC support).
-- `-DNO_STATIC_BOOST=ON` — force dynamic Boost linkage.
 
 ## Running
 

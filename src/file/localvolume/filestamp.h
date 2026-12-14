@@ -13,10 +13,7 @@ namespace Executor
 // compare equal only when both are valid and agree on both fields; an invalid
 // stamp (the stat failed) never compares equal, so validation fails safe.
 //
-// Deliberately not built from boost::filesystem::last_write_time(), whose
-// std::time_t result is only second-resolution and would miss same-second
-// changes. See docs/ai/2026-10-08-localvolume-staged-materialization-plan.md
-// (Caching).
+// Callers can compare the identity and stamp from the same native stat.
 struct FileStamp
 {
     std::uint64_t mtime = 0; // nanoseconds since the Unix epoch

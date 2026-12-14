@@ -32,10 +32,10 @@ running the Start Menu searchable program, ```Developer Command Prompt for VS 20
    directory to add to PATH should be, ```C:\MinGW\msys\1.0\bin```.
 8. install [vcpkg](https://github.com/Microsoft/vcpkg).  Installation to
    ```C:\vcpkg``` is recommended (but not strictly required, perhaps).
-9. use vcpkg to build and install Qt5, SDL2, and Boost.  This may take
+9. use vcpkg to build and install Qt5 and SDL2.  This may take
    multiple hours to perform (due primarily to Qt).
    1. ```cd C:\vcpkg```
-   2. ```vcpkg install sdl2 boost-filesystem boost-system qt5-base```
+   2. ```vcpkg install sdl2 qt5-base```
 
 With the above steps performed, building was done using the normal procedure,
 as listed above), but with the cmake-configuration step (aka. ```cmake ..```)

@@ -31,7 +31,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build \
-            bison ruby perl python3 libboost-filesystem-dev libboost-program-options-dev
+            bison ruby perl python3
 
       - name: Configure the headless test build
         env:
@@ -106,14 +106,14 @@ jobs:
           cmake --build build/host-tools --parallel 4
           cmake --install build/host-tools --prefix "$GITHUB_WORKSPACE/build/host-tools/install"
 
-      - name: Link the C++20 probe with the pTOS SDK
+      - name: Configure ParaMac and link the pTOS C++20 probe
         run: |
-          cmake -S . -B build/ptos-preflight -G Ninja -DPARAMAC_PTOS_PREFLIGHT_ONLY=ON \
+          cmake -S . -B build/ptos -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/cmake/ptos-$PTOS_TARGET.cmake" \
             -DPTOS_SDK_ROOT="$PTOS_SDK_ROOT" \
             -DPARAMAC_HOST_TOOLS_DIR="$GITHUB_WORKSPACE/build/host-tools/install/bin"
 
       - name: Generate the Toolbox, QuickDraw and guest CPU sources
         run: |
-          cmake --build build/ptos-preflight --parallel 4 --target \
+          cmake --build build/ptos --parallel 4 --target \
             paramac-generated-sources syn68k/runtime/syn68k.c PowerCore/generated.interpret1.h

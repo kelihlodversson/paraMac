@@ -2,7 +2,7 @@
 
 #include "session.h"
 
-#include <boost/json.hpp>
+#include <control/json.h>
 
 #include <string>
 
@@ -19,10 +19,10 @@ struct ToolState
 };
 
 /* The tools/list result. */
-boost::json::array toolList();
+Json toolList();
 
 /* Executes one tools/call.  Throws on protocol errors. */
-boost::json::object callTool(ToolState &state, const std::string &name,
-                             const boost::json::object &args);
+Json callTool(ToolState &state, const std::string &name,
+                             const Json &args);
 
 }

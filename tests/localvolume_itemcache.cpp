@@ -3,8 +3,11 @@
 // DirectoryItem / Item API, with real host files. The backend's own persistence
 // and primitive contract live in `localvolume_cnidmap.cpp`.
 
+#include "test_filename.h"
+
 #include "gtest/gtest.h"
 
+#include <chrono>
 #include <file/localvolume/item.h>
 #include <file/localvolume/itemcache.h>
 #include <file/localvolume/plain.h>
@@ -57,7 +60,7 @@ protected:
 
     void SetUp() override
     {
-        root_ = ExecutorTestTempDir / fs::unique_path("itemcache-%%%%-%%%%");
+        root_ = ExecutorTestTempDir / Executor::Test::randomTestName("itemcache-");
         fs::create_directory(root_);
         cache_ = std::make_unique<ItemCache>(root_, makeName("policy"),
             std::make_unique<SimpleCNIDMapper>(makeName("policy")), &factory_);
@@ -66,7 +69,7 @@ protected:
     void TearDown() override
     {
         cache_.reset();
-        boost::system::error_code ec;
+        std::error_code ec;
         fs::remove_all(root_, ec);
     }
 
@@ -77,7 +80,7 @@ protected:
     void hostFile(const std::string& rel, const std::string& contents = {})
     {
         fs::create_directories(host(rel).parent_path());
-        fs::ofstream out(host(rel), std::ios::binary);
+        std::ofstream out(host(rel), std::ios::binary);
         out.write(contents.data(), contents.size());
     }
 
@@ -86,7 +89,7 @@ protected:
     void bumpMtime(const std::string& rel)
     {
         auto p = host(rel);
-        fs::last_write_time(p, fs::last_write_time(p) + 1);
+        fs::last_write_time(p, fs::last_write_time(p) + std::chrono::seconds(1));
     }
 
     bool haveIdentity() const { return statPath(root_).identity.valid; }
@@ -265,7 +268,7 @@ TEST_F(ItemCachePolicyFixture, NameGroupDisambiguatesCaseInsensitiveCollisions)
     hostFile("d/A", "upper");
     hostFile("d/a", "lower");
 
-    boost::system::error_code ec;
+    std::error_code ec;
     if(fs::equivalent(host("d/A"), host("d/a"), ec))
         GTEST_SKIP() << "host filesystem is case-insensitive";
 

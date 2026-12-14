@@ -858,7 +858,7 @@ TEST_F(LocalVolumeFixture, UnreadableDirectoryListsAsIoErrButCountsAsZero)
 
     // Drop read, keep write and execute: reading a directory's contents fails,
     // while stat'ing the directory itself still works.
-    const auto unreadable = fs::perms::owner_write | fs::perms::owner_exe;
+    const auto unreadable = fs::perms::owner_write | fs::perms::owner_exec;
     fs::permissions(host("d"), unreadable);
     fs::permissions(host("e"), unreadable);
 
@@ -868,7 +868,7 @@ TEST_F(LocalVolumeFixture, UnreadableDirectoryListsAsIoErrButCountsAsZero)
         for(auto& entry : fs::directory_iterator(host("d")))
             (void)entry;
     }
-    catch(const boost::filesystem::filesystem_error&)
+    catch(const fs::filesystem_error&)
     {
         enforced = true;
     }
@@ -919,7 +919,7 @@ TEST_F(LocalVolumeFixture, EnumerationContinuesPastUnreadableDirectory)
     hostFile("locked/inside", "x");
     hostDir("z-dir");
 
-    const auto unreadable = fs::perms::owner_write | fs::perms::owner_exe;
+    const auto unreadable = fs::perms::owner_write | fs::perms::owner_exec;
     fs::permissions(host("locked"), unreadable);
 
     bool enforced = false;
@@ -928,7 +928,7 @@ TEST_F(LocalVolumeFixture, EnumerationContinuesPastUnreadableDirectory)
         for(auto& entry : fs::directory_iterator(host("locked")))
             (void)entry;
     }
-    catch(const boost::filesystem::filesystem_error&)
+    catch(const fs::filesystem_error&)
     {
         enforced = true;
     }
@@ -963,7 +963,7 @@ TEST_F(LocalVolumeFixture, EnumerationContinuesPastUnreadableFile)
 
     bool enforced = false;
     {
-        fs::ifstream in(host("m-locked"), std::ios::binary);
+        std::ifstream in(host("m-locked"), std::ios::binary);
         enforced = !in;
     }
 
@@ -1355,7 +1355,7 @@ TEST_F(LocalVolumeFixture, HardLinkedNamesAreDistinct)
     if(!haveInodeIdentity())
         GTEST_SKIP() << "host filesystem for the test tree has no stable identities";
     hostFile("orig", "data");
-    boost::system::error_code ec;
+    std::error_code ec;
     fs::create_hard_link(host("orig"), host("link"), ec);
     if(ec)
         GTEST_SKIP() << "hard links unsupported: " << ec.message();
@@ -1383,7 +1383,7 @@ TEST_F(LocalVolumeFixture, AddedHardLinkGetsNewCnid)
     auto orig = fmGet(rootDirID_, "orig");
     ASSERT_TRUE(orig.has_value());
 
-    boost::system::error_code ec;
+    std::error_code ec;
     fs::create_hard_link(host("orig"), host("link"), ec);
     if(ec)
         GTEST_SKIP() << "hard links unsupported: " << ec.message();
@@ -1406,7 +1406,7 @@ TEST_F(LocalVolumeFixture, RenamingOneHardLinkKeepsItsCnid)
     if(!haveInodeIdentity())
         GTEST_SKIP() << "host filesystem for the test tree has no stable identities";
     hostFile("a", "data");
-    boost::system::error_code ec;
+    std::error_code ec;
     fs::create_hard_link(host("a"), host("b"), ec);
     if(ec)
         GTEST_SKIP() << "hard links unsupported: " << ec.message();
@@ -1561,7 +1561,7 @@ TEST_F(LocalVolumeFixture, DeleteUnreadableDirectoryTouchesNothing)
 
     // Drop read, keep write and execute: readdir fails, while unlinking a child
     // would still be permitted.
-    const auto unreadable = fs::perms::owner_write | fs::perms::owner_exe;
+    const auto unreadable = fs::perms::owner_write | fs::perms::owner_exec;
     fs::permissions(host("d"), unreadable);
 
     bool enforced = false;
@@ -1570,7 +1570,7 @@ TEST_F(LocalVolumeFixture, DeleteUnreadableDirectoryTouchesNothing)
         for(auto& entry : fs::directory_iterator(host("d")))
             (void)entry;
     }
-    catch(const boost::filesystem::filesystem_error&)
+    catch(const fs::filesystem_error&)
     {
         enforced = true;
     }
@@ -1646,7 +1646,7 @@ TEST_F(LocalVolumeFixture, UnreadableParentHasNoEmptyFSSpecName)
 
     // Drop read, keep write and execute: stat'ing d/f still works, but listing
     // d fails.
-    const auto unreadable = fs::perms::owner_write | fs::perms::owner_exe;
+    const auto unreadable = fs::perms::owner_write | fs::perms::owner_exec;
     fs::permissions(host("d"), unreadable);
 
     bool enforced = false;
@@ -1655,7 +1655,7 @@ TEST_F(LocalVolumeFixture, UnreadableParentHasNoEmptyFSSpecName)
         for(auto& entry : fs::directory_iterator(host("d")))
             (void)entry;
     }
-    catch(const boost::filesystem::filesystem_error&)
+    catch(const fs::filesystem_error&)
     {
         enforced = true;
     }
@@ -1690,7 +1690,7 @@ TEST_F(LocalVolumeFixture, StatFailureDoesNotRenumberChild)
     fs::permissions(host("d"), fs::perms::owner_read);
 
     bool enforced = false;
-    boost::system::error_code ec;
+    std::error_code ec;
     if(!fs::is_regular_file(host("d/f"), ec) && ec)
         enforced = true;
 
@@ -1700,7 +1700,7 @@ TEST_F(LocalVolumeFixture, StatFailureDoesNotRenumberChild)
         for(auto& entry : fs::directory_iterator(host("d")))
             (void)entry;
     }
-    catch(const boost::filesystem::filesystem_error&)
+    catch(const fs::filesystem_error&)
     {
         canList = false;
     }

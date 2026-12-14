@@ -189,7 +189,7 @@ mac_string Executor::toMacRoman(const std::u32string& src)
 
 fs::path Executor::toUnicodeFilename(mac_string_view sv)
 {
-    std::wstring s;
+    std::u32string s;
     s.reserve(sv.size());
     for(unsigned char c : sv)
     {
@@ -204,7 +204,7 @@ fs::path Executor::toUnicodeFilename(mac_string_view sv)
 mac_string Executor::toMacRomanFilename(const fs::path& p, int index)
 {
     mac_string dst;
-    std::wstring ws;
+    std::u32string unicode;
     
     char idxbuf[16];
     mac_string_view suffix;
@@ -217,9 +217,9 @@ mac_string Executor::toMacRomanFilename(const fs::path& p, int index)
 
     try
     {
-        ws = p.wstring();
+        unicode = p.u32string();
     }
-    catch(const boost::system::system_error&)
+    catch(const std::system_error&)
     {
         // conversion error:
         // incorrectly-encoded filename on a unix system
@@ -243,10 +243,10 @@ mac_string Executor::toMacRomanFilename(const fs::path& p, int index)
         return dst + mac_string(suffix);
     }
 
-    dst.reserve(std::min((size_t)31, ws.size() + suffix.size()));
-    for(wchar_t c : ws)
+    dst.reserve(std::min((size_t)31, unicode.size() + suffix.size()));
+    for(char32_t c : unicode)
     {
-        if(dst.size() == 30-suffix.size() && ws.size() > 31-suffix.size())
+        if(dst.size() == 30-suffix.size() && unicode.size() > 31-suffix.size())
         {
             dst.push_back(0xC9); // ellipsis
             break;

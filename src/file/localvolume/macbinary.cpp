@@ -141,7 +141,7 @@ bool Executor::isMacBinaryFile(const fs::path& p)
     if(ext != ".bin")
         return false;
 
-    fs::ifstream in(p, std::ios::binary);
+    std::ifstream in(p, std::ios::binary);
     if(!in)
         return false;
 

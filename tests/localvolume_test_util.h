@@ -17,8 +17,11 @@
 // without going through the FileManager. The stamp has native resolution; tests
 // that need a deterministic change call bumpMtime().
 
+#include "test_filename.h"
+
 #include "compat.h"
 
+#include <chrono>
 #include <FileMgr.h>
 #include <file/localvolume/filestamp.h>
 #include <rsys/filesystem.h>
@@ -100,7 +103,7 @@ protected:
         vRefNum_ = wdpb.ioWDVRefNum;
         const long parentDirID = wdpb.ioWDDirID;
 
-        rootName_ = "lvtest-" + fs::unique_path("%%%%-%%%%").string();
+        rootName_ = Executor::Test::randomTestName("lvtest-");
         long dirID = 0;
         ASSERT_EQ(noErr, fmMakeDir(parentDirID, rootName_, &dirID));
         ASSERT_GT(dirID, 0);
@@ -114,7 +117,7 @@ protected:
     {
         if(!rootPath_.empty())
         {
-            boost::system::error_code ec;
+            std::error_code ec;
             fs::remove_all(rootPath_, ec);
         }
     }
@@ -131,20 +134,20 @@ protected:
     void hostFile(std::string_view rel, std::string_view contents = {})
     {
         fs::create_directories(host(rel).parent_path());
-        fs::ofstream out(host(rel), std::ios::binary);
+        std::ofstream out(host(rel), std::ios::binary);
         out.write(contents.data(), contents.size());
     }
 
     void hostBytes(std::string_view rel, const std::vector<uint8_t>& bytes)
     {
         fs::create_directories(host(rel).parent_path());
-        fs::ofstream out(host(rel), std::ios::binary);
+        std::ofstream out(host(rel), std::ios::binary);
         out.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     }
 
     std::string hostRead(std::string_view rel) const
     {
-        fs::ifstream in(host(rel), std::ios::binary);
+        std::ifstream in(host(rel), std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(in),
                            std::istreambuf_iterator<char>());
     }
@@ -155,7 +158,7 @@ protected:
     void bumpMtime(std::string_view rel)
     {
         auto p = host(rel);
-        fs::last_write_time(p, fs::last_write_time(p) + 1);
+        fs::last_write_time(p, fs::last_write_time(p) + std::chrono::seconds(1));
     }
 
     // Mirrors LocalVolume's name-only hidden predicate (AppleDouble `._`/`%`,

@@ -11,7 +11,6 @@
 #include <string>
 #include <thread>
 
-namespace json = boost::json;
 
 namespace Executor::mcp
 {
@@ -19,38 +18,38 @@ namespace Executor::mcp
 namespace
 {
 
-json::object textContent(const std::string &text)
+Json textContent(const std::string &text)
 {
-    json::object o;
+    Json o = Json::object();
     o["type"] = "text";
     o["text"] = text;
     return o;
 }
 
-json::object toolReply(const json::object &controlReply)
+Json toolReply(const Json &controlReply)
 {
-    json::object reply = controlReply;
+    Json reply = controlReply;
     reply.erase("id"); /* the control protocol's correlation id */
 
-    json::array content;
-    content.push_back(textContent(json::serialize(reply)));
+    Json content = Json::array();
+    content.push_back(textContent(reply.dump()));
 
-    json::object result;
+    Json result = Json::object();
     result["content"] = std::move(content);
     return result;
 }
 
-json::object toolError(const std::string &message)
+Json toolError(const std::string &message)
 {
-    json::object result;
-    json::array content;
+    Json result = Json::object();
+    Json content = Json::array();
     content.push_back(textContent(message));
     result["content"] = std::move(content);
     result["isError"] = true;
     return result;
 }
 
-json::object notAttached()
+Json notAttached()
 {
     return toolError("not attached to an Executor session: call the attach tool "
                      "with an endpoint first");
@@ -59,64 +58,49 @@ json::object notAttached()
 /* A control reply with ok:false is a failed call, not a result whose text
  * happens to mention an error: keep isError honest so a client can branch on
  * it without parsing. */
-json::object resultOrError(const json::object &controlReply)
+Json resultOrError(const Json &controlReply)
 {
-    const json::value *ok = controlReply.if_contains("ok");
+    const Json *ok = jsonMember(controlReply, "ok");
 
-    if(ok && ok->is_bool() && ok->as_bool())
+    if(ok && ok->is_boolean() && ok->get<bool>())
         return toolReply(controlReply);
 
     std::string text = "executor: ";
 
-    if(const json::value *code = controlReply.if_contains("code");
+    if(const Json *code = jsonMember(controlReply, "code");
        code && code->is_string())
-        text += std::string(code->as_string()) + ": ";
+        text += std::string(code->get<std::string>()) + ": ";
 
-    if(const json::value *error = controlReply.if_contains("error");
+    if(const Json *error = jsonMember(controlReply, "error");
        error && error->is_string())
-        text += std::string(error->as_string());
+        text += std::string(error->get<std::string>());
     else
         text += "the request failed without an error message";
 
     return toolError(text);
 }
 
-bool intArgument(const json::object &args, const char *name, long &out)
+bool intArgument(const Json &args, const char *name, long &out)
 {
-    const json::value *v = args.if_contains(name);
-
-    if(!v || !v->is_int64())
-        return false;
-
-    out = (long)v->as_int64();
-    return true;
+    const Json* value = jsonMember(args, name);
+    return value && readJsonInteger(*value, out);
 }
 
-bool pairArgument(const json::object &args, const char *name, long &a, long &b)
+bool pairArgument(const Json &args, const char *name, long &a, long &b)
 {
-    const json::value *v = args.if_contains(name);
-
-    if(!v || !v->is_array())
-        return false;
-
-    const json::array &arr = v->as_array();
-
-    if(arr.size() != 2 || !arr[0].is_int64() || !arr[1].is_int64())
-        return false;
-
-    a = (long)arr[0].as_int64();
-    b = (long)arr[1].as_int64();
-    return true;
+    const Json* value = jsonMember(args, name);
+    return value && value->is_array() && value->size() == 2 &&
+           readJsonInteger((*value)[0], a) && readJsonInteger((*value)[1], b);
 }
 
-bool stringArgument(const json::object &args, const char *name, std::string &out)
+bool stringArgument(const Json &args, const char *name, std::string &out)
 {
-    const json::value *v = args.if_contains(name);
+    const Json *v = jsonMember(args, name);
 
     if(!v || !v->is_string())
         return false;
 
-    out = std::string(v->as_string());
+    out = std::string(v->get<std::string>());
     return true;
 }
 
@@ -151,59 +135,59 @@ std::string downscaleRGBA(const std::string &rgba, int width, int height,
     return out;
 }
 
-json::object prop(const char *type)
+Json prop(const char *type)
 {
-    json::object o;
+    Json o = Json::object();
     o["type"] = type;
     return o;
 }
 
-json::object integerProperty(const char *description)
+Json integerProperty(const char *description)
 {
-    json::object o = prop("integer");
+    Json o = prop("integer");
     o["description"] = description;
     return o;
 }
 
-json::object pointProperty(const char *description)
+Json pointProperty(const char *description)
 {
-    json::object o = prop("array");
+    Json o = prop("array");
     o["description"] = description;
-    o["items"] = json::object{ { "type", "integer" } };
+    o["items"] = Json{ { "type", "integer" } };
     o["minItems"] = 2;
     o["maxItems"] = 2;
     return o;
 }
 
-json::object rectProperty(const char *description)
+Json rectProperty(const char *description)
 {
-    json::object o = prop("array");
+    Json o = prop("array");
     o["description"] = description;
-    o["items"] = json::object{ { "type", "integer" } };
+    o["items"] = Json{ { "type", "integer" } };
     o["minItems"] = 4;
     o["maxItems"] = 4;
     return o;
 }
 
-json::object stringArrayProperty(const char *description)
+Json stringArrayProperty(const char *description)
 {
-    json::object o = prop("array");
+    Json o = prop("array");
     o["description"] = description;
-    o["items"] = json::object{ { "type", "string" } };
+    o["items"] = Json{ { "type", "string" } };
     return o;
 }
 
-json::object toolDefinition(const char *name, const char *description,
-                            json::object properties,
-                            json::array required = {})
+Json toolDefinition(const char *name, const char *description,
+                            Json properties,
+                            Json required = Json::array())
 {
-    json::object schema;
+    Json schema = Json::object();
     schema["type"] = "object";
     schema["properties"] = std::move(properties);
     if(!required.empty())
         schema["required"] = std::move(required);
 
-    json::object tool;
+    Json tool = Json::object();
     tool["name"] = name;
     tool["description"] = description;
     tool["inputSchema"] = std::move(schema);
@@ -212,20 +196,20 @@ json::object toolDefinition(const char *name, const char *description,
 
 /* Attaches to `endpoint`, validates it with hello and replaces the current
  * session.  A failed attach leaves the server unattached. */
-json::object attachSession(ToolState &state, const json::object &args)
+Json attachSession(ToolState &state, const Json &args)
 {
     if(!args.contains("endpoint") || !args.at("endpoint").is_string())
         return toolError("attach needs an \"endpoint\" string");
 
-    std::string endpoint(args.at("endpoint").as_string());
+    std::string endpoint(args.at("endpoint").get<std::string>());
 
     try
     {
         state.session.connect(endpoint);
 
-        json::object hello = state.session.request(json::object{ { "cmd", "hello" } });
+        Json hello = state.session.request(Json{ { "cmd", "hello" } });
 
-        if(!hello.contains("ok") || !hello.at("ok").as_bool())
+        if(!hello.contains("ok") || !hello.at("ok").get<bool>())
         {
             state.session.close();
             return toolError("executor rejected the hello request");
@@ -246,9 +230,9 @@ json::object attachSession(ToolState &state, const json::object &args)
 
 }
 
-json::array toolList()
+Json toolList()
 {
-    json::array tools;
+    Json tools = Json::array();
 
     tools.push_back(toolDefinition(
         "attach",
@@ -406,8 +390,8 @@ json::array toolList()
     return tools;
 }
 
-json::object callTool(ToolState &state, const std::string &name,
-                      const json::object &args)
+Json callTool(ToolState &state, const std::string &name,
+                      const Json &args)
 {
     if(name == "attach")
         return attachSession(state, args);
@@ -426,7 +410,7 @@ json::object callTool(ToolState &state, const std::string &name,
         if(ms > 0)
             std::this_thread::sleep_for(std::chrono::milliseconds(ms));
 
-        json::object reply;
+        Json reply = Json::object();
         reply["ok"] = true;
         reply["waited_ms"] = ms;
         return toolReply(reply);
@@ -437,7 +421,7 @@ json::object callTool(ToolState &state, const std::string &name,
 
     /* Any I/O failure means the attached session is gone; drop it so the agent
      * can attach again rather than reusing a dead socket. */
-    auto request = [&state](json::object command) {
+    auto request = [&state](Json command) {
         try
         {
             return state.session.request(std::move(command));
@@ -450,47 +434,47 @@ json::object callTool(ToolState &state, const std::string &name,
         }
     };
 
-    auto forwarded = [&](json::object command) {
+    auto forwarded = [&](Json command) {
         return resultOrError(request(std::move(command)));
     };
 
     if(name == "screenshot")
     {
-        json::object command;
+        Json command = Json::object();
         command["cmd"] = "frame";
 
-        if(const json::value *region = args.if_contains("region"); region)
+        if(const Json *region = jsonMember(args, "region"); region)
         {
-            if(!region->is_array() || region->as_array().size() != 4)
+            if(!region->is_array() || region->size() != 4)
                 return toolError("region must be [left, top, right, bottom]");
 
-            for(const json::value &v : region->as_array())
-                if(!v.is_int64())
+            for(const Json &v : *region)
+                if(!v.is_number_integer())
                     return toolError("region must be [left, top, right, bottom]");
 
             command["rect"] = *region;
         }
 
-        json::object reply = request(command);
+        Json reply = request(command);
 
-        if(!reply.contains("ok") || !reply.at("ok").is_bool() || !reply.at("ok").as_bool())
+        if(!reply.contains("ok") || !reply.at("ok").is_boolean() || !reply.at("ok").get<bool>())
             return resultOrError(reply);
 
-        int width = (int)reply["width"].as_int64();
-        int height = (int)reply["height"].as_int64();
-        std::string rgba = base64Decode(std::string(reply["data"].as_string()));
+        int width = 0, height = 0;
+        if(!readJsonInteger(reply.at("width"), width) || !readJsonInteger(reply.at("height"), height))
+            return toolError("executor returned invalid frame dimensions");
+        std::string rgba = base64Decode(reply.at("data").get<std::string>());
 
         int maxWidth = 0;
-        if(const json::value *v = args.if_contains("max_width");
-           v && v->is_int64())
-            maxWidth = (int)v->as_int64();
+        if(const Json *v = jsonMember(args, "max_width"))
+            readJsonInteger(*v, maxWidth);
 
         int outWidth, outHeight;
         rgba = downscaleRGBA(rgba, width, height, maxWidth, outWidth, outHeight);
 
         std::string png = encodePngRGBA(outWidth, outHeight, rgba);
 
-        json::object meta;
+        Json meta = Json::object();
         meta["width"] = outWidth;
         meta["height"] = outHeight;
         meta["screen_width"] = width;
@@ -498,28 +482,28 @@ json::object callTool(ToolState &state, const std::string &name,
         meta["format"] = "png";
 
         /* The guest cursor is a host cursor and never appears in the pixels. */
-        if(const json::value *mouse = reply.if_contains("mouse"))
+        if(const Json *mouse = jsonMember(reply, "mouse"))
             meta["mouse"] = *mouse;
-        if(const json::value *button = reply.if_contains("button"))
+        if(const Json *button = jsonMember(reply, "button"))
             meta["button"] = *button;
 
-        json::array content;
-        content.push_back(textContent(json::serialize(meta)));
+        Json content = Json::array();
+        content.push_back(textContent(meta.dump()));
 
-        json::object image;
+        Json image = Json::object();
         image["type"] = "image";
         image["data"] = base64Encode(png);
         image["mimeType"] = "image/png";
         content.push_back(std::move(image));
 
-        json::object result;
+        Json result = Json::object();
         result["content"] = std::move(content);
         return result;
     }
 
     if(name == "status")
     {
-        json::object reply = request(json::object{ { "cmd", "status" } });
+        Json reply = request(Json{ { "cmd", "status" } });
         reply["endpoint"] = state.endpoint;
         return resultOrError(reply);
     }
@@ -531,7 +515,7 @@ json::object callTool(ToolState &state, const std::string &name,
         if(!intArgument(args, "x", x) || !intArgument(args, "y", y))
             return toolError("move needs integer x and y");
 
-        return forwarded(json::object{ { "cmd", "move" }, { "x", x }, { "y", y } });
+        return forwarded(Json{ { "cmd", "move" }, { "x", x }, { "y", y } });
     }
 
     if(name == "click")
@@ -544,7 +528,7 @@ json::object callTool(ToolState &state, const std::string &name,
 
         intArgument(args, "count", count);
 
-        json::object command;
+        Json command = Json::object();
         command["cmd"] = "click";
         command["x"] = x;
         command["y"] = y;
@@ -556,17 +540,17 @@ json::object callTool(ToolState &state, const std::string &name,
     {
         long x, y;
 
-        if(args.if_contains("x") || args.if_contains("y"))
+        if(jsonMember(args, "x") || jsonMember(args, "y"))
         {
             if(!intArgument(args, "x", x) || !intArgument(args, "y", y))
                 return toolError("x and y must be given together, as integers");
 
-            request(json::object{ { "cmd", "move" }, { "x", x }, { "y", y } });
+            request(Json{ { "cmd", "move" }, { "x", x }, { "y", y } });
         }
 
-        json::object command;
+        Json command = Json::object();
         command["cmd"] = name == "button_down" ? "down" : "up";
-        if(const json::value *b = args.if_contains("button"); b && b->is_string())
+        if(const Json *b = jsonMember(args, "button"); b && b->is_string())
             command["button"] = *b;
         return forwarded(std::move(command));
     }
@@ -579,11 +563,11 @@ json::object callTool(ToolState &state, const std::string &name,
            || !pairArgument(args, "to", x2, y2))
             return toolError("drag needs integer from and to pairs");
 
-        json::object command;
+        Json command = Json::object();
         command["cmd"] = "drag";
-        command["from"] = json::array{ x1, y1 };
-        command["to"] = json::array{ x2, y2 };
-        if(const json::value *v = args.if_contains("duration_ms"); v && v->is_int64())
+        command["from"] = Json::array({ x1, y1 });
+        command["to"] = Json::array({ x2, y2 });
+        if(const Json *v = jsonMember(args, "duration_ms"); v && v->is_number_integer())
             command["duration_ms"] = *v;
         return forwarded(std::move(command));
     }
@@ -595,7 +579,7 @@ json::object callTool(ToolState &state, const std::string &name,
         if(!stringArgument(args, "text", text))
             return toolError("type_text needs a text string");
 
-        return forwarded(json::object{ { "cmd", "type" }, { "text", text } });
+        return forwarded(Json{ { "cmd", "type" }, { "text", text } });
     }
 
     if(name == "press_key" || name == "key_down" || name == "key_up")
@@ -605,21 +589,21 @@ json::object callTool(ToolState &state, const std::string &name,
         if(!stringArgument(args, "name", keyName))
             return toolError("a key needs a name");
 
-        json::object command;
+        Json command = Json::object();
         command["cmd"] = name == "press_key" ? "key"
                        : name == "key_down" ? "keydown"
                                             : "keyup";
         command["name"] = keyName;
-        if(const json::value *v = args.if_contains("modifiers"); v && v->is_array())
+        if(const Json *v = jsonMember(args, "modifiers"); v && v->is_array())
             command["modifiers"] = *v;
         return forwarded(std::move(command));
     }
 
     if(name == "quit")
     {
-        json::object command;
+        Json command = Json::object();
         command["cmd"] = "quit";
-        if(const json::value *v = args.if_contains("force"); v && v->is_bool())
+        if(const Json *v = jsonMember(args, "force"); v && v->is_boolean())
             command["force"] = *v;
         return forwarded(std::move(command));
     }

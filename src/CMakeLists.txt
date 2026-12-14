@@ -1,7 +1,10 @@
 include(GenerateSources.cmake)
 if(PARAMAC_PTOS_PREFLIGHT_ONLY)
-    add_custom_target(paramac-generated-sources ALL
-        DEPENDS ${api_headers} ${structdump_sources} ${trap_entry_sources} ${GENERATED_FILES})
+    set(generated_sources_default ALL)
+endif()
+add_custom_target(paramac-generated-sources ${generated_sources_default}
+    DEPENDS ${api_headers} ${structdump_sources} ${trap_entry_sources} ${GENERATED_FILES})
+if(PARAMAC_PTOS_PREFLIGHT_ONLY)
     return()
 endif()
 
@@ -10,8 +13,6 @@ if(PARAMAC_PTOS)
 else()
     set(FRONT_ENDS headless CACHE STRING "Frontends for host development")
 endif()
-
-find_package(Threads REQUIRED)
 
 option(ENABLE_TRACY "Build with the Tracy profiler client" OFF)
 if(NOT TRACY_SOURCE_DIR AND DEFINED ENV{TRACY_SOURCE_DIR})
@@ -427,8 +428,8 @@ set(error_sources
 source_group(Error FILES ${error_sources})
 
 set(commandline_sources
-    commandline/program_options_extended.h
-    commandline/program_options_extended.cpp
+    commandline/command_line.h
+    commandline/command_line.cpp
     commandline/option_arguments.h
     commandline/flags.h
     )
@@ -584,7 +585,7 @@ target_compile_definitions(romlib PUBLIC
     PARAMAC_ENABLE_LMDB=$<BOOL:${PARAMAC_ENABLE_LMDB}>
     PARAMAC_ENABLE_CXMON=$<BOOL:${PARAMAC_ENABLE_CXMON}>
     PARAMAC_ENABLE_CONTROL=$<BOOL:${PARAMAC_ENABLE_CONTROL}>)
-target_link_libraries(romlib Threads::Threads syn68k PowerCore executor-tracy Boost::filesystem)
+target_link_libraries(romlib Threads::Threads syn68k PowerCore executor-tracy)
 if(PARAMAC_ENABLE_LMDB)
     target_link_libraries(romlib lmdb)
 endif()
@@ -592,18 +593,11 @@ if(PARAMAC_ENABLE_CXMON)
     target_link_libraries(romlib mon)
 endif()
 if(PARAMAC_ENABLE_CONTROL)
-    target_link_libraries(romlib Boost::json)
+    target_link_libraries(romlib paramac-control-deps)
 endif()
-if(WIN32 AND NOT MSVC)
-    # mingw build.
-    # Boost's 'superior' build system doesn't manage library dependencies correctly
-    # but relies on MSVC's autolink feature, which doesn't exist on mingw.
-    target_link_libraries(romlib bcrypt)
-    # Boost.Asio's Windows backend is Winsock (controlserver.cpp), and MinGW has
-    # no autolink pragmas.  mswsock provides AcceptEx.
-    if(PARAMAC_ENABLE_CONTROL)
-        target_link_libraries(romlib ws2_32 mswsock)
-    endif()
+if(WIN32 AND NOT MSVC AND PARAMAC_ENABLE_CONTROL)
+    # Standalone Asio uses Winsock. MinGW needs these libraries explicitly.
+    target_link_libraries(romlib ws2_32 mswsock)
 endif()
 
 target_link_libraries(romlib resources)
@@ -625,7 +619,7 @@ endforeach()
 
 foreach(FRONT_END ${BUILT_FRONT_ENDS})
     add_executable(executor-${FRONT_END} main.cpp ${platform_resource_files})
-    target_link_libraries(executor-${FRONT_END} romlib front-end-headless Boost::program_options)
+    target_link_libraries(executor-${FRONT_END} romlib front-end-headless)
     if(${FRONT_END} STREQUAL headless)
         target_compile_definitions(executor-${FRONT_END} PUBLIC -DHEADLESS_ONLY)
     else()

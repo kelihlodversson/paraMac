@@ -611,7 +611,7 @@ under this volume is simply not matched by this volume.
 ### Error vocabulary
 
 `LocalVolume` reports problems as `OSErrorException` (a Mac `OSErr`). The trap
-boundary translates `boost::filesystem::filesystem_error` (missing file →
+boundary translates `std::filesystem::filesystem_error` (missing file →
 `fnfErr`, permission → `permErr`, otherwise `ioErr`), `OSErrorException` itself, and
 any remaining `std::runtime_error` (LMDB failures, corrupt records) to `ioErr`. Host
 I/O failures inside reps use `hostError(errno)` so that `ENOSPC`/`EDQUOT`/`EFBIG`,

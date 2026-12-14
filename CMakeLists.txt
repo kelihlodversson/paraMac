@@ -76,17 +76,22 @@ endif()
 
 enable_testing()
 
-option(NO_STATIC_BOOST NO)
-if((APPLE OR NOT UNIX) AND NOT NO_STATIC_BOOST)
-   set(Boost_USE_STATIC_LIBS YES)
+if(PARAMAC_PTOS)
+    # The SDK links pt/libc's pthreads by default. CheckPTOS already links a
+    # native std::thread probe. FindThreads assumes other POSIX pthread APIs.
+    add_library(Threads::Threads INTERFACE IMPORTED)
+else()
+    find_package(Threads REQUIRED)
 endif()
-add_compile_definitions(BOOST_ALL_NO_LIB)
-
-set(boost_components filesystem program_options)
 if(PARAMAC_ENABLE_CONTROL)
-    list(APPEND boost_components json)
+    find_path(ASIO_INCLUDE_DIR asio.hpp REQUIRED)
+    find_package(nlohmann_json 3.11 CONFIG REQUIRED)
+    add_library(paramac-control-deps INTERFACE)
+    target_include_directories(paramac-control-deps SYSTEM INTERFACE "${ASIO_INCLUDE_DIR}")
+    target_include_directories(paramac-control-deps INTERFACE "${PROJECT_SOURCE_DIR}/src")
+    target_compile_definitions(paramac-control-deps INTERFACE ASIO_STANDALONE)
+    target_link_libraries(paramac-control-deps INTERFACE nlohmann_json::nlohmann_json Threads::Threads)
 endif()
-find_package(Boost REQUIRED CONFIG COMPONENTS ${boost_components})
 
 if(PARAMAC_ENABLE_LMDB)
     configure_file(lmdbxx/lmdb++.h lmdbxx/lmdb++.h COPYONLY)
@@ -153,7 +158,6 @@ endmacro()
 
 set(DIRS)
 list(APPEND DIRS ${CMAKE_BINARY_DIR})
-list(APPEND DIRS ${Boost_LIBRARY_DIRS})
 
 if(TARGET front-end-qt)
     find_package(Qt6 COMPONENTS Gui REQUIRED)

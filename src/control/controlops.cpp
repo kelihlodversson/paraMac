@@ -31,8 +31,6 @@
 using namespace Executor;
 using namespace Executor::control;
 
-namespace json = boost::json;
-namespace asio = boost::asio;
 
 /* The arguments the emulated application was launched with; defined in
  * mpw/mpw.cpp. */
@@ -47,85 +45,46 @@ constexpr long kDefaultKeyGapMs = 30;
 constexpr long kDefaultDragMs = 300;
 constexpr long kDefaultDragSteps = 10;
 
-json::object errorObject(const char *code, std::string text)
+Json errorObject(const char *code, std::string text)
 {
-    json::object o;
+    Json o = Json::object();
     o["ok"] = false;
     o["code"] = code;
     o["error"] = std::move(text);
     return o;
 }
 
-bool getInt(const json::object &o, const char *key, long &out)
+template<typename T>
+bool getInt(const Json &object, const char *key, T &out)
 {
-    const json::value *v = o.if_contains(key);
-
-    if(!v || !v->is_int64())
-        return false;
-
-    out = static_cast<long>(v->as_int64());
-    return true;
+    const Json* value = jsonMember(object, key);
+    return value && readJsonInteger(*value, out);
 }
 
-bool getInt(const json::object &o, const char *key, int &out)
+bool getString(const Json &o, const char *key, std::string &out)
 {
-    long v;
-
-    if(!getInt(o, key, v))
-        return false;
-
-    out = static_cast<int>(v);
-    return true;
-}
-
-bool getString(const json::object &o, const char *key, std::string &out)
-{
-    const json::value *v = o.if_contains(key);
+    const Json *v = jsonMember(o, key);
 
     if(!v || !v->is_string())
         return false;
 
-    out = std::string(v->as_string());
+    out = std::string(v->get<std::string>());
     return true;
 }
 
-bool getPair(const json::object &o, const char *key, int &a, int &b)
+bool getPair(const Json &o, const char *key, int &a, int &b)
 {
-    const json::value *v = o.if_contains(key);
-
-    if(!v || !v->is_array())
-        return false;
-
-    const json::array &arr = v->as_array();
-
-    if(arr.size() != 2 || !arr[0].is_int64() || !arr[1].is_int64())
-        return false;
-
-    a = static_cast<int>(arr[0].as_int64());
-    b = static_cast<int>(arr[1].as_int64());
-    return true;
+    const Json* value = jsonMember(o, key);
+    return value && value->is_array() && value->size() == 2 &&
+           readJsonInteger((*value)[0], a) && readJsonInteger((*value)[1], b);
 }
 
-bool getQuad(const json::object &o, const char *key,
-             int &a, int &b, int &c, int &d)
+bool getQuad(const Json &o, const char *key, int &a, int &b, int &c, int &d)
 {
-    const json::value *v = o.if_contains(key);
-
-    if(!v || !v->is_array())
-        return false;
-
-    const json::array &arr = v->as_array();
-
-    if(arr.size() != 4
-       || !arr[0].is_int64() || !arr[1].is_int64()
-       || !arr[2].is_int64() || !arr[3].is_int64())
-        return false;
-
-    a = static_cast<int>(arr[0].as_int64());
-    b = static_cast<int>(arr[1].as_int64());
-    c = static_cast<int>(arr[2].as_int64());
-    d = static_cast<int>(arr[3].as_int64());
-    return true;
+    const Json* value = jsonMember(o, key);
+    return value && value->is_array() && value->size() == 4 &&
+           readJsonInteger((*value)[0], a) && readJsonInteger((*value)[1], b) &&
+           readJsonInteger((*value)[2], c) && readJsonInteger((*value)[3], d);
 }
 
 /* Emulator-thread work, as an awaitable.  The work runs inside
@@ -133,7 +92,7 @@ bool getQuad(const json::object &o, const char *key,
  * executor. */
 struct EmulatorResult
 {
-    json::object json;
+    Json json = Json::object();
     std::vector<uint32_t> pixels;
 };
 
@@ -179,11 +138,11 @@ asio::awaitable<EmulatorResult> onEmulator(F f)
         token);
 }
 
-asio::awaitable<json::object> submitJob(std::shared_ptr<Job> job)
+asio::awaitable<Json> submitJob(std::shared_ptr<Job> job)
 {
     auto token = asio::use_awaitable;
 
-    co_return co_await asio::async_initiate<decltype(token), void(json::object)>(
+    co_return co_await asio::async_initiate<decltype(token), void(Json)>(
         [job = std::move(job)](auto handler) mutable
         {
             auto shared = std::make_shared<std::decay_t<decltype(handler)>>(
@@ -191,7 +150,7 @@ asio::awaitable<json::object> submitJob(std::shared_ptr<Job> job)
 
             JobQueue::instance().submit(
                 std::move(job),
-                [shared](json::object result)
+                [shared](Json result)
                 {
                     auto executor = shared->get_executor();
                     asio::post(executor,
@@ -214,7 +173,7 @@ public:
     };
 
     explicit SequenceJob(std::vector<Step> steps,
-                         std::function<void(json::object &)> finalize = {})
+                         std::function<void(Json &)> finalize = {})
         : steps_(std::move(steps)), finalize_(std::move(finalize))
     {
     }
@@ -225,7 +184,7 @@ public:
                                      : std::chrono::milliseconds(0);
     }
 
-    bool run(json::object &result) override
+    bool run(Json &result) override
     {
         if(next_ >= steps_.size())
         {
@@ -244,7 +203,7 @@ public:
     }
 
 private:
-    void finish(json::object &result)
+    void finish(Json &result)
     {
         result["ok"] = true;
 
@@ -253,7 +212,7 @@ private:
     }
 
     std::vector<Step> steps_;
-    std::function<void(json::object &)> finalize_;
+    std::function<void(Json &)> finalize_;
     size_t next_ = 0;
 };
 
@@ -334,11 +293,11 @@ struct Delivery
             suppressed->push_back(name);
     }
 
-    void finish(json::object &o) const
+    void finish(Json &o) const
     {
-        json::array names;
+        Json names = Json::array();
         for(const std::string &name : *suppressed)
-            names.push_back(json::string_view(name));
+            names.push_back(name);
 
         o["delivered"] = suppressed->empty();
         o["suppressed"] = std::move(names);
@@ -421,20 +380,20 @@ const ModifierKey modifierKeys[] = {
     { alphaLock, MKV_CAPS },
 };
 
-uint16_t parseModifiers(const json::object &o)
+uint16_t parseModifiers(const Json &o)
 {
-    const json::value *v = o.if_contains("modifiers");
+    const Json *v = jsonMember(o, "modifiers");
     uint16_t flags = 0;
 
     if(!v || !v->is_array())
         return 0;
 
-    for(const json::value &m : v->as_array())
+    for(const Json &m : *v)
     {
         if(!m.is_string())
             continue;
 
-        std::string name(m.as_string());
+        std::string name(m.get<std::string>());
 
         if(name == "shift")
             flags |= shiftKey;
@@ -549,9 +508,9 @@ std::optional<Stroke> resolveKey(const std::string &name, uint16_t extraModifier
     return std::nullopt;
 }
 
-json::object okResult()
+Json okResult()
 {
-    json::object o;
+    Json o = Json::object();
     o["ok"] = true;
     return o;
 }
@@ -562,16 +521,15 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
 {
     Reply reply;
 
-    boost::system::error_code ec;
-    json::value value = json::parse(requestLine, ec);
+    Json value = Json::parse(requestLine, nullptr, false);
 
-    if(ec || !value.is_object())
+    if(!value.is_object())
     {
         reply.json = errorObject("bad-request", "malformed request");
         co_return reply;
     }
 
-    const json::object &req = value.as_object();
+    const Json &req = value;
 
     std::string cmd;
     if(!getString(req, "cmd", cmd))
@@ -616,7 +574,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
     {
         auto result = co_await onEmulator([] {
             EmulatorResult r;
-            json::object &o = r.json;
+            Json &o = r.json;
 
             unsigned long now = msecs_elapsed();
             unsigned long last = Responsiveness::instance().lastResponseMs();
@@ -624,7 +582,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
             bool waiting = Responsiveness::instance().active();
 
             short mods = ROMlib_GetModifiers();
-            json::object modifiers;
+            Json modifiers = Json::object();
             modifiers["shift"] = (mods & shiftKey) != 0;
             modifiers["cmd"] = (mods & cmdKey) != 0;
             modifiers["option"] = (mods & optionKey) != 0;
@@ -639,8 +597,8 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
             o["in_event_wait"] = waiting;
             o["since_response_ms"] = (int64_t)since;
             o["button"] = (LM(MBState) == 0);
-            o["mouse"] = json::array{ (int64_t)LM(MouseLocation).h.get(),
-                                      (int64_t)LM(MouseLocation).v.get() };
+            o["mouse"] = Json::array({ (int64_t)LM(MouseLocation).h.get(),
+                                      (int64_t)LM(MouseLocation).v.get() });
             o["modifiers"] = std::move(modifiers);
             o["modifiers_raw"] = (int64_t)mods;
             o["dbltime"] = (int64_t)LM(DoubleTime);
@@ -657,7 +615,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
         int left = 0, top = 0, right = 0, bottom = 0;
         bool hasRect = getQuad(req, "rect", left, top, right, bottom);
 
-        if(req.if_contains("rect") && !hasRect)
+        if(jsonMember(req, "rect") && !hasRect)
         {
             reply.json = errorObject("bad-request", "rect must be [left, top, right, bottom]");
             co_return reply;
@@ -692,8 +650,8 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
 
             /* The guest cursor is a host cursor and is never composited into
              * the pixels, so the pointer has to be reported alongside. */
-            r.json["mouse"] = json::array{ (int64_t)LM(MouseLocation).h.get(),
-                                           (int64_t)LM(MouseLocation).v.get() };
+            r.json["mouse"] = Json::array({ (int64_t)LM(MouseLocation).h.get(),
+                                           (int64_t)LM(MouseLocation).v.get() });
             r.json["button"] = (LM(MBState) == 0);
 
             r.json["ok"] = true;
@@ -705,7 +663,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
 
         reply.json = std::move(result.json);
 
-        if(reply.json["ok"].as_bool())
+        if(reply.json["ok"].get<bool>())
             reply.json["data"] = base64RGBA(result.pixels);
     }
     else if(cmd == "move")
@@ -749,7 +707,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
                       EventSink::instance->mouseButtonEvent(down);
                   } },
             },
-            [delivery](json::object &o) { delivery.finish(o); });
+            [delivery](Json &o) { delivery.finish(o); });
 
         reply.json = co_await submitJob(job);
     }
@@ -800,7 +758,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
 
         auto job = std::make_shared<SequenceJob>(
             std::move(steps),
-            [delivery](json::object &o) { delivery.finish(o); });
+            [delivery](Json &o) { delivery.finish(o); });
 
         reply.json = co_await submitJob(job);
     }
@@ -853,7 +811,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
 
         auto job = std::make_shared<SequenceJob>(
             std::move(stepsList),
-            [delivery](json::object &o) { delivery.finish(o); });
+            [delivery](Json &o) { delivery.finish(o); });
 
         reply.json = co_await submitJob(job);
     }
@@ -868,7 +826,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
 
         /* The key would be pressed twice, and which one the "modifiers" entry
          * was meant to release would be ambiguous. */
-        if(isModifierName(name) && req.if_contains("modifiers"))
+        if(isModifierName(name) && jsonMember(req, "modifiers"))
         {
             reply.json = errorObject(
                 "bad-request",
@@ -917,7 +875,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
 
         auto job = std::make_shared<SequenceJob>(
             std::move(steps),
-            [delivery](json::object &o) { delivery.finish(o); });
+            [delivery](Json &o) { delivery.finish(o); });
 
         reply.json = co_await submitJob(job);
     }
@@ -985,7 +943,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
 
         auto job = std::make_shared<SequenceJob>(
             std::move(steps),
-            [delivery](json::object &o) { delivery.finish(o); });
+            [delivery](Json &o) { delivery.finish(o); });
 
         reply.json = co_await submitJob(job);
         reply.json["chars"] = (int64_t)text.size();
@@ -1006,8 +964,8 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
     {
         bool force = false;
 
-        if(const json::value *v = req.if_contains("force"); v && v->is_bool())
-            force = v->as_bool();
+        if(const Json *v = jsonMember(req, "force"); v && v->is_boolean())
+            force = v->get<bool>();
 
         if(force)
         {
@@ -1031,7 +989,7 @@ asio::awaitable<Reply> Executor::control::runVerb(std::string_view requestLine)
         reply.json = errorObject("unsupported", "unknown command: " + cmd);
     }
 
-    if(const json::value *id = req.if_contains("id"))
+    if(const Json *id = jsonMember(req, "id"))
         reply.json["id"] = *id;
 
     co_return reply;

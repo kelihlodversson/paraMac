@@ -512,7 +512,7 @@ void LocalVolume::getInfoCommon(CInfoPBPtr pb, InfoKind infoKind)
         {
             pb->dirInfo.ioDrNmFls = dirItem->countVisible();
         }
-        catch(const boost::filesystem::filesystem_error& exc)
+        catch(const fs::filesystem_error& exc)
         {
             // Counting could not read the directory. The scan failure is logged
             // and ignored: a guest enumerating the parent cannot tell it from
@@ -1011,7 +1011,7 @@ void LocalVolume::PBOffLine(ParmBlkPtr pb)
 
 std::optional<FSSpec> LocalVolume::nativePathToFSSpec(const fs::path& inPath)
 {
-    boost::system::error_code ec;
+    std::error_code ec;
 
     if(!fs::exists(inPath))
         return std::nullopt;
@@ -1120,7 +1120,7 @@ void Executor::MountLocalVolumes()
     for(int i = 0; i < 26; i++)
         if(drives & (1 << i))
         {
-            boost::system::error_code ec;
+            std::error_code ec;
             fs::path path = fs::canonical(std::string(1, 'A' + i) + ":/", ec);
             if(!ec)
                 MountLocalVolume(path);

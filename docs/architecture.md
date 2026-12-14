@@ -403,4 +403,3 @@ The VS Code task `test-executor` builds both the emulator and the test binary, r
 | Flag | Effect |
 |------|--------|
 | `-DTWENTYFOUR=YES` | Compile-time 24-bit addressing mode |
-| `-DNO_STATIC_BOOST=ON` | Force dynamic Boost linkage |

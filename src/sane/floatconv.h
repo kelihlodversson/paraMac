@@ -20,7 +20,7 @@
  *          * Use IEEE 64 bit double and live with the loss of precision.
  *          * Use whatever "long double" is and use frexp/ldexp for conversion
  *          * Use __float128 where available
- *          * Use boost multiprecision to do it with the right precision. 
+ *          * Use portable extended-precision arithmetic.
  */
 
 #include <string.h>

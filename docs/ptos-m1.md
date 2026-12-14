@@ -67,7 +67,7 @@ build directory.
 | C++20 / startup | Use the SDK's default native ELF vector entry with a C-linkage `main`. Verify global constructors and exception unwinding through ParaMac's generated trap dispatch and CPU interpreter. |
 | Threads and timers | The pTOS entry path runs the emulator on the initial thread. The inherited emulator still uses synchronization and framebuffer workers, plus `pthread_sigmask`, `setitimer` and `sigsuspend` in `src/time/syncint.cpp`. Adapt timer and interrupt delivery to pTOS, including guest idle and busy-loop behavior. Use the SDK's pthread and monotonic clock support where applicable. |
 | Guest memory | Validate each target's process image, stack and heap against syn68k and `src/mman/mman.cpp` guest-address translation. The SDK lacks the `sys/mman.h` and fault-signal interfaces used by hosted paths. Use the pTOS mapping ABI where required and test guest-memory faults separately. |
-| Filesystem | Route paths, directory enumeration, file identity, and fork I/O through the native filesystem interfaces. Boost.Filesystem and Boost.Program_options still require target builds. Verify case and path handling, MacBinary or AppleDouble metadata, writable configuration folders, and the File Manager on a native volume. |
+| Filesystem | Route paths, directory enumeration, file identity, and fork I/O through the native filesystem interfaces. The core uses `std::filesystem` and the standard C++ stream library. Verify case and path handling, MacBinary or AppleDouble metadata, writable configuration folders, and the File Manager on a native volume. |
 | Hosted subsystems | Select pTOS adapters or build out hosted serial, MacTCP sockets, fault diagnostics and print spool calls. The headless renderer already supplies a memory framebuffer. |
 | Persistent file IDs | `PARAMAC_ENABLE_LMDB=OFF` uses session-only IDs for LocalVolume and is the pTOS default. HFS stores CNIDs in its catalog independently. Use a persistent backend with LocalVolume for workloads that reopen aliases or file-ID references across launches. An LMDB port needs its file mapping, locking, and durability primitives. |
 
@@ -103,8 +103,7 @@ to EmuCON. Also check that missing, non-application and damaged input exits
 with an error without opening a chooser. This test remains pending on pTOS.
 
 For regression coverage during the port, the host test runs the same fixture
-and checks successful and rejected launches. It needs Python 3 and the Boost
-Filesystem and Program_options development libraries.
+and checks successful and rejected launches. The test driver needs Python 3.
 
 ```sh
 cmake -S . -B build/host-test -DPARAMAC_HOST_DEVELOPMENT=ON -DFRONT_ENDS=headless
@@ -117,26 +116,26 @@ ctest --test-dir build/host-test -LE xfail --output-on-failure
 [ParaMac CI](../.github/workflows/build.yml) uses Linux build hosts. The headless
 regression runs the 68k launch fixture and the CTest suite with LMDB enabled
 and disabled. The x32 and ARM jobs install checksummed SDK 1.0.6 Debian
-packages, link the hosted C++20 probe and generate the Toolbox, QuickDraw
-and both guest CPU sources with native tools.
+packages, configure ParaMac, link the hosted C++20 probe and generate the
+Toolbox, QuickDraw and both guest CPU sources with native tools.
 
-After installing the host generators, reproduce the preflight with Ninja
+After installing the host generators, reproduce the CI checks with Ninja
 using the toolchain and SDK prefix for either target.
 
 ```sh
 target=arm
 sdk_prefix=/opt/ptos/arm
-cmake -S . -B "build/ptos-preflight-$target" -G Ninja -DPARAMAC_PTOS_PREFLIGHT_ONLY=ON \
+cmake -S . -B "build/ptos-$target" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="cmake/ptos-$target.cmake" \
   -DPTOS_SDK_ROOT="$sdk_prefix" \
   -DPARAMAC_HOST_TOOLS_DIR="$PWD/build/host-tools/install/bin"
-cmake --build "build/ptos-preflight-$target" --target paramac-generated-sources \
+cmake --build "build/ptos-$target" --target paramac-generated-sources \
   syn68k/runtime/syn68k.c PowerCore/generated.interpret1.h
 ```
 
-The full ParaMac cross-build still requires the target libraries and platform
-adapters listed above. The native Macintosh application test in QEMU remains
-pending.
+Full configuration now succeeds on both targets. Compilation first stops in
+syn68k because the SDK lacks the `signal.h` interface used by its interrupt
+state. The native Macintosh application test in QEMU remains pending.
 
 ## Licenses
 
@@ -146,6 +145,6 @@ pending.
 | PowerCore | The pinned source has no standalone license notice. Confirm redistribution terms with the author before distributing a combined binary. |
 | cxmon | GPL-2.0-or-later, `cxmon/COPYING`. It is excluded by default. Enabling it links the monitor into ParaMac and builds the cxmon-based disassembler. |
 | LMDB and lmdbxx | OpenLDAP Public License and Unlicense respectively. See `lmdb/libraries/liblmdb/LICENSE` and `lmdbxx/UNLICENSE`. |
-| Boost | Boost Software License 1.0. The optional MCP tool also depends on libpng under the PNG Reference Library license. |
+| Standalone Asio, nlohmann/json and libpng | The optional control tools use Asio (BSL-1.0) and nlohmann/json (MIT). The MCP client also uses libpng under the PNG Reference Library license. |
 | CMakeRC, GoogleTest | MIT and BSD-3-Clause respectively in their submodules. GoogleTest is used by host tests. |
 | GCC runtime, pt/libc and libm | The SDK carries the GCC Runtime Library Exception and pt/libc's LGPL-2.1-or-later license. The hosted C++ component also includes Newlib's math library and its license notices. See the [SDK packaging guide](https://github.com/kelihlodversson/pTOS-toolchain/blob/v1.0.6/packaging/README.md) and [pinned pt/libc source](https://github.com/kelihlodversson/pt-libc/tree/8e3ffa4487ea9aac33d404fc9abe43beb26d0154). |

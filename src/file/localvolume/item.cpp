@@ -175,7 +175,9 @@ ItemInfo Item::getInfo()
 void Item::setInfo(ItemInfo info)
 {
     if(macModTime(path()) != (int64_t)info.modTime)
-        fs::last_write_time(path(), info.modTime - macToUnixEpoch);
+        fs::last_write_time(path(), fs::file_time_type::clock::from_sys(
+            std::chrono::sys_seconds(std::chrono::seconds(
+                static_cast<int64_t>(info.modTime) - macToUnixEpoch))));
 }
 
 void FileRep::remove()
@@ -205,7 +207,7 @@ void FileRep::checkTargetFree(const fs::path& newPath) const
     // link, both name this same file; they are moves of the item, not a
     // collision. equivalent() asks the host directly, so it does not depend on
     // the project's inode-identity policy.
-    boost::system::error_code ec;
+    std::error_code ec;
     bool sameFile = fs::equivalent(item_.path(), newPath, ec);
     if(!ec && sameFile)
         return;
@@ -441,7 +443,7 @@ std::optional<std::vector<Descriptor>> DirectoryItem::listDirectory()
             entries.push_back({ e.path().filename(), {}, false });
         }
     }
-    catch(const boost::filesystem::filesystem_error& exc)
+    catch(const fs::filesystem_error& exc)
     {
         // A failed scan says nothing about the directory's contents, so it must
         // not be committed: the diff would read the (empty) result as every child
@@ -682,7 +684,7 @@ void DirectoryItem::moveHost(const fs::path& newPath)
     const fs::path oldPath = path();
     fs::rename(oldPath, newPath);
 
-    boost::system::error_code ec;
+    std::error_code ec;
     fs::rename(sidecarPath(oldPath, "._"), sidecarPath(newPath, "._"), ec);
     fs::rename(sidecarPath(oldPath, "%"), sidecarPath(newPath, "%"), ec);
 }
@@ -690,7 +692,7 @@ void DirectoryItem::moveHost(const fs::path& newPath)
 void DirectoryItem::deleteItem()
 {
     const fs::path p = path();
-    boost::system::error_code ec;
+    std::error_code ec;
 
     // The guest sees only non-hidden children. A non-empty directory must fail
     // without touching metadata; an apparently empty one may still contain
@@ -698,7 +700,7 @@ void DirectoryItem::deleteItem()
     ItemFactory& factory = itemcache_.itemFactory();
     std::vector<fs::path> hidden;
     bool hasVisibleChild = false;
-    boost::system::error_code iterEc;
+    std::error_code iterEc;
     for(fs::directory_iterator it(p, iterEc), end; !iterEc && it != end;
         it.increment(iterEc))
     {
@@ -736,7 +738,7 @@ void DirectoryItem::deleteItem()
 
     if(ec)
     {
-        if(ec == boost::system::errc::directory_not_empty)
+        if(ec == std::errc::directory_not_empty)
             throw OSErrorException(fBsyErr);
         else
             throw OSErrorException(paramErr);

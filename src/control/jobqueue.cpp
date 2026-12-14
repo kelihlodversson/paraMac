@@ -61,7 +61,7 @@ void JobQueue::submit(std::shared_ptr<Job> job, JobDone done)
 
     if(busy)
     {
-        boost::json::object result;
+        Json result = Json::object();
         result["ok"] = false;
         result["code"] = "busy";
         result["error"] = "too many pending input jobs";
@@ -80,7 +80,7 @@ bool JobQueue::busy()
 
 void JobQueue::pump()
 {
-    std::vector<std::pair<JobDone, boost::json::object>> completions;
+    std::vector<std::pair<JobDone, Json>> completions;
 
     {
         std::lock_guard lk(mutex_);
@@ -108,7 +108,7 @@ void JobQueue::pump()
                 break;
             }
 
-            boost::json::object result;
+            Json result = Json::object();
 
             if(active_->job->cancelled)
             {

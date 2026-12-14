@@ -3,6 +3,8 @@
 // (for LMDB) persistence and the transaction seam. Policy belongs to ItemCache
 // and is tested in `localvolume_itemcache.cpp`.
 
+#include "test_filename.h"
+
 #include "gtest/gtest.h"
 
 #include <file/localvolume/cnidmapper.h>
@@ -115,13 +117,13 @@ protected:
 
     void SetUp() override
     {
-        root_ = ExecutorTestTempDir / fs::unique_path("cnidmap-%%%%-%%%%");
+        root_ = ExecutorTestTempDir / Executor::Test::randomTestName("cnidmap-");
         fs::create_directory(root_);
     }
 
     void TearDown() override
     {
-        boost::system::error_code ec;
+        std::error_code ec;
         fs::remove_all(root_, ec);
     }
 };

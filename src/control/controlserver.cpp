@@ -4,8 +4,8 @@
 #include <control/jobqueue.h>
 #include <control/thread_util.h>
 
-#include <boost/asio.hpp>
-#include <boost/json.hpp>
+#include <asio.hpp>
+#include <control/json.h>
 
 #include <chrono>
 #include <cstdio>
@@ -27,8 +27,6 @@ using namespace Executor::control;
 namespace
 {
 
-namespace asio = boost::asio;
-namespace json = boost::json;
 namespace fs = std::filesystem;
 
 constexpr std::size_t kMaxRequestLine = 64 * 1024;
@@ -152,7 +150,7 @@ void ControlServer::parseEndpoint(const std::string &endpoint)
 
 bool ControlServer::startUnix()
 {
-    boost::system::error_code ec;
+    std::error_code ec;
     std::error_code ignored;
 
     if(unixPath_.empty())
@@ -197,7 +195,7 @@ bool ControlServer::startUnix()
 
 bool ControlServer::startTcp()
 {
-    boost::system::error_code ec;
+    std::error_code ec;
 
     auto address = asio::ip::make_address(tcpHost_, ec);
     if(ec)
@@ -263,7 +261,7 @@ void ControlServer::requestStop()
         return;
 
     asio::post(ioc_, [this] {
-        boost::system::error_code ec;
+        std::error_code ec;
 
         if(unixAcceptor_)
             unixAcceptor_->close(ec);
@@ -294,7 +292,7 @@ asio::awaitable<void> ControlServer::acceptUnix()
 {
     for(;;)
     {
-        boost::system::error_code ec;
+        std::error_code ec;
         UnixSocket sock(ioc_);
 
         co_await unixAcceptor_->async_accept(
@@ -311,7 +309,7 @@ asio::awaitable<void> ControlServer::acceptTcp()
 {
     for(;;)
     {
-        boost::system::error_code ec;
+        std::error_code ec;
         TcpSocket sock(ioc_);
 
         co_await tcpAcceptor_->async_accept(
@@ -331,7 +329,7 @@ asio::awaitable<void> ControlServer::serve(Socket sock)
 
     for(;;)
     {
-        boost::system::error_code ec;
+        std::error_code ec;
 
         co_await asio::async_read_until(
             sock, buf, '\n', asio::redirect_error(asio::use_awaitable, ec));
@@ -343,7 +341,7 @@ asio::awaitable<void> ControlServer::serve(Socket sock)
                 static const char tooLong[] =
                     "{\"ok\":false,\"code\":\"bad-request\","
                     "\"error\":\"request line too long\"}\n";
-                boost::system::error_code ignored;
+                std::error_code ignored;
 
                 co_await asio::async_write(
                     sock, asio::buffer(tooLong, sizeof(tooLong) - 1),
@@ -361,7 +359,7 @@ asio::awaitable<void> ControlServer::serve(Socket sock)
 
         Reply reply = co_await runVerb(line);
 
-        std::string text = json::serialize(reply.json);
+        std::string text = reply.json.dump();
         text += '\n';
 
         co_await asio::async_write(

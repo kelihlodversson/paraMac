@@ -1,3 +1,5 @@
+#include "test_filename.h"
+
 #include "gtest/gtest.h"
 
 #include <file/localvolume/macbinary.h>
@@ -85,19 +87,19 @@ struct TempFile
 
     explicit TempFile(const std::string& suffix)
         : path(fs::temp_directory_path()
-              / (fs::unique_path("executor-mbtest-%%%%-%%%%").string() + suffix))
+              / (Executor::Test::randomTestName("executor-mbtest-") + suffix))
     {
     }
 
     ~TempFile()
     {
-        boost::system::error_code ec;
+        std::error_code ec;
         fs::remove(path, ec);
     }
 
     void write(const std::vector<uint8_t>& bytes)
     {
-        fs::ofstream out(path, std::ios::binary);
+        std::ofstream out(path, std::ios::binary);
         out.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     }
 };
