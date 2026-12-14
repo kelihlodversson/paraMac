@@ -29,18 +29,18 @@ runtime or host-test tree for older submodule CMake files.
 
 ## Cross-build status
 
-The SDK baseline checked here is [pTOS SDK 1.0.3](https://github.com/kelihlodversson/pTOS-toolchain/releases/tag/v1.0.3)
-with GCC 16.2.0 and GNU Binutils 2.45. Its x32 package supplies a native C
-compiler, startup files and libcmini. It lacks `g++`. The
-[pTOS-toolchain source revision c68b2b0](https://github.com/kelihlodversson/pTOS-toolchain/commit/c68b2b0)
-adds freestanding C++ compilation and explicitly disables libstdc++ and
-threads. ParaMac requires a hosted C++20 library with exceptions and
-unwinding for `ExitToShell`. A native C ELF built with SDK 1.0.3 booted and
-returned to EmuCON under QEMU. The ParaMac configure check currently stops
-before compiling the runtime.
+Use [pTOS SDK 1.0.5](https://github.com/kelihlodversson/pTOS-toolchain/releases/tag/v1.0.5)
+with GCC 16.2.0 and GNU Binutils 2.45. After adding the
+[signed pTOS APT repository](https://github.com/kelihlodversson/pTOS-toolchain/blob/v1.0.5/README.md#install-the-sdk-with-apt-ubuntu-2404-amd64),
+install the x32 compiler and its version-matched hosted C++20 runtime.
 
-Once a compatible C++ runtime and the adapters below are available, build
-with the SDK prefix and native tools from separate directories.
+```sh
+sudo apt install ptos-sdk-x86-64=1.0.5 ptos-cxx-x86-64=1.0.5
+```
+
+The SDK provides pt/libc, libstdc++ and exception unwinding for the
+`ExitToShell` path. The runtime dependencies below describe the remaining
+porting work. Use separate build directories for the SDK and native tools.
 
 ```sh
 cmake -S . -B build/ptos-x32 \
@@ -49,8 +49,9 @@ cmake -S . -B build/ptos-x32 \
 cmake --build build/ptos-x32 --parallel
 ```
 
-The SDK prefix contains `bin/x86_64-unknown-ptos-elfx32-gcc` and its matching
-`g++`. The prefix can be omitted when both drivers are on `PATH`. CMake
+The SDK prefix is `/opt/ptos/x86_64` for the Debian packages. It contains
+`bin/x86_64-unknown-ptos-elfx32-gcc` and its matching `g++`. The prefix can be
+omitted when both drivers are on `PATH`. CMake
 checks `__ptos__` and the x86-64 ILP32 ABI and links a C++20 exception probe.
 The compiler's sysroot and any target dependency prefixes supplied via
 `CMAKE_FIND_ROOT_PATH` are used for headers and libraries. For M1, the
@@ -60,10 +61,10 @@ intended output is `build/ptos-x32/paramac.elf`.
 
 | Area | Remaining work for x32 |
 | --- | --- |
-| C++20 / startup | Supply the hosted target C++ library and ABI runtime. Verify global constructors, TLS and exceptions across the generated trap dispatch and CPU interpreter. |
+| C++20 / startup | Verify global constructors and exceptions across the generated trap dispatch and CPU interpreter. Audit target TLS usage and adapt code that needs it. |
 | Threads and timers | The pTOS entry path runs the emulator on the initial thread. The inherited emulator still uses synchronization and framebuffer workers, plus `pthread_sigmask`, `setitimer` and `sigsuspend` in `src/time/syncint.cpp`. The SDK lacks their pthread and signal headers. Map this to pTOS timer and interrupt delivery, including guest idle and busy-loop behavior. |
 | Guest memory | Validate the x32 process image, stack and heap against syn68k and `src/mman/mman.cpp` guest-address translation. The SDK lacks the `sys/mman.h` and fault-signal interfaces used by hosted paths. Use the pTOS mapping ABI where required and test guest-memory faults separately. |
-| Filesystem | Route paths, directory enumeration, file identity, and fork I/O through libcmini/GEMDOS. Boost.Filesystem and Boost.Program_options still require target builds. Verify case and path handling, MacBinary or AppleDouble metadata, writable configuration folders, and the File Manager on a native volume. |
+| Filesystem | Route paths, directory enumeration, file identity, and fork I/O through pt/libc and GEMDOS. Boost.Filesystem and Boost.Program_options still require target builds. Verify case and path handling, MacBinary or AppleDouble metadata, writable configuration folders, and the File Manager on a native volume. |
 | Hosted subsystems | Select pTOS adapters or build out hosted serial, MacTCP sockets, fault diagnostics and print spool calls. The headless renderer already supplies a memory framebuffer. |
 | Persistent file IDs | `PARAMAC_ENABLE_LMDB=OFF` uses session-only IDs for LocalVolume and is the pTOS default. HFS stores CNIDs in its catalog independently. Use a persistent backend with LocalVolume for workloads that reopen aliases or file-ID references across launches. An LMDB port needs its file mapping, locking, and durability primitives. |
 
@@ -115,4 +116,4 @@ ctest --test-dir build/host-test -LE xfail --output-on-failure
 | LMDB and lmdbxx | OpenLDAP Public License and Unlicense respectively. See `lmdb/libraries/liblmdb/LICENSE` and `lmdbxx/UNLICENSE`. |
 | Boost | Boost Software License 1.0. The optional MCP tool also depends on libpng under the PNG Reference Library license. |
 | CMakeRC, GoogleTest | MIT and BSD-3-Clause respectively in their submodules. GoogleTest is used by host tests. |
-| GCC runtime and libcmini | The SDK package contains the GCC Runtime Library Exception and the LGPL-2.1 text for libcmini. See the [toolchain license](https://github.com/kelihlodversson/pTOS-toolchain/blob/c68b2b0/COPYING) and the [pinned libcmini source](https://github.com/kelihlodversson/libcmini/tree/c85f67a52679b68782c49fd967732d14bfe87841). |
+| GCC runtime and pt/libc | The SDK packages include license texts for the GCC runtime, pt/libc and the Newlib math archive. See the [SDK packaging notes](https://github.com/kelihlodversson/pTOS-toolchain/blob/v1.0.5/packaging/README.md) and the [pinned pt/libc source](https://github.com/kelihlodversson/pt-libc/tree/02ed1ccac5dab1030df816e666e4400e1cbbab9e). |

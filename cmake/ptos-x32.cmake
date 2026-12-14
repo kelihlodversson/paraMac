@@ -16,7 +16,7 @@ if(NOT CMAKE_C_COMPILER OR NOT EXISTS "${CMAKE_C_COMPILER}" OR
    NOT CMAKE_CXX_COMPILER OR NOT EXISTS "${CMAKE_CXX_COMPILER}")
     message(FATAL_ERROR
         "ParaMac requires the pTOS x32 gcc and g++ drivers. Set PTOS_SDK_ROOT or add their bin directory to PATH. "
-        "The x32 SDK 1.0.3 package contains only gcc. The port also needs a target C++ runtime. "
+        "Install ptos-sdk-x86-64 and ptos-cxx-x86-64 from pTOS SDK 1.0.5. "
         "See docs/ptos-m1.md.")
 endif()
 
