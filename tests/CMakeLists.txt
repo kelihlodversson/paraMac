@@ -42,6 +42,8 @@ set(NATIVE_TEST_SOURCES
         localvolume_macbinary.cpp
         responsiveness.cpp
         windowfrontend.cpp
+        ptos_surfaces.cpp
+        ../src/config/front-ends/ptos/surfaces.cpp
         # ItemCache CNID policy, using the in-memory backend and public APIs.
         localvolume_itemcache.cpp
         # FileManager-vs-host sequences against the mounted-'/' LocalVolume.

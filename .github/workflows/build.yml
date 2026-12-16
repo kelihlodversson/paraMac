@@ -58,7 +58,7 @@ jobs:
           if-no-files-found: ignore
 
   ptos-sdk:
-    name: pTOS ${{ matrix.target }} build and headless launch
+    name: pTOS ${{ matrix.target }} headless and rootless QEMU
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -68,13 +68,13 @@ jobs:
           - target: x32
             sdk_arch: x86-64
             sdk_root: /opt/ptos/x86_64
-            kernel_config: pc-x86_64
+            kernel_config: pc-x86_64-desktop
             kernel_image: pc-x86_64.efi
             qemu_packages: qemu-system-x86 ovmf
           - target: arm
             sdk_arch: arm
             sdk_root: /opt/ptos/arm
-            kernel_config: virt-arm-aspace
+            kernel_config: virt-arm-desktop
             kernel_image: virt-arm.elf
             qemu_packages: qemu-system-arm
     env:
@@ -118,37 +118,50 @@ jobs:
           cmake --build build/host-tools --parallel 4
           cmake --install build/host-tools --prefix "$GITHUB_WORKSPACE/build/host-tools/install"
 
+      - name: Check out the pinned pTOS kernel and public headers
+        uses: actions/checkout@v6
+        with:
+          repository: kelihlodversson/pTOS
+          ref: 610d684f3b48708aa1cc0b70cb7dd98804f0ae9c
+          path: build/ptos-kernel
+          submodules: recursive
+
       - name: Configure ParaMac and link the pTOS C++20 probe
         run: |
           cmake -S . -B build/ptos -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/cmake/ptos-$PTOS_TARGET.cmake" \
             -DPTOS_SDK_ROOT="$PTOS_SDK_ROOT" \
+            -DPTOS_NATIVE_INCLUDE_DIR="$GITHUB_WORKSPACE/build/ptos-kernel/include" \
+            -DFRONT_ENDS="ptos;headless" \
             -DPARAMAC_HOST_TOOLS_DIR="$GITHUB_WORKSPACE/build/host-tools/install/bin"
 
-      - name: Build the headless native ELF
+      - name: Build the native ELF frontends
         run: |
-          cmake --build build/ptos --parallel 4 --target executor-headless
+          cmake --build build/ptos --parallel 4 --target executor-ptos executor-headless
 
-      - name: Check out the pTOS kernel with SIGALRM support
-        uses: actions/checkout@v6
-        with:
-          repository: kelihlodversson/pTOS
-          ref: 4cdeb87547d6c9e61b2bc14cc0641d9d0ab67afe
-          path: build/ptos-kernel
-          submodules: recursive
-
-      - name: Build the pTOS kernel
+      - name: Build the pTOS kernel and the native GEM test peer
         run: |
           python3 -m venv build/kernel-tools
           export PATH="$PWD/build/kernel-tools/bin:$PTOS_SDK_ROOT/bin:$PATH"
           python3 -m pip install kconfiglib==14.1.0
           cd build/ptos-kernel
           make "${PTOS_KERNEL_CONFIG}_defconfig"
-          CONFIG_= python3 -m setconfig CONF_WITH_CLI=y CONF_EXTERNAL_DESK=n \
-            CONF_WITH_ELF_SHARED=n CONF_WITH_X86_64_MEMTEST=n
-          make -j4 "$PTOS_KERNEL_IMAGE"
+          CONFIG_= python3 -m setconfig CONF_WITH_CLI=y CONF_EXTERNAL_DESK=n CONF_WITH_X86_64_MEMTEST=n
+          make -j4 -f Makefile -f "$GITHUB_WORKSPACE/tests/ptos_scene.mk" \
+            PARAMAC_SOURCE="$GITHUB_WORKSPACE" "$PTOS_KERNEL_IMAGE" obj/ldso/runtime/GEMSYS obj/paramac-scene.tos
 
-      - name: Run the Macintosh fixture in QEMU
+      - name: Run the headless Macintosh fixture in QEMU
         run: |
           python3 tests/ptos_headless.py "$PTOS_TARGET" "$PTOS_SDK_ROOT" \
-            build/ptos-kernel build/ptos/paramac.elf
+            build/ptos-kernel build/ptos/executor-headless.elf
+
+      - name: Verify the Macintosh and GEM windows in QEMU
+        run: |
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+            --screenshot "build/ptos/paramac-$PTOS_TARGET.ppm"
+
+      - name: Upload the QEMU screenshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: paramac-rootless-${{ matrix.target }}
+          path: build/ptos/paramac-${{ matrix.target }}.ppm

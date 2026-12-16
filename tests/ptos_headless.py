@@ -13,14 +13,9 @@ import time
 from headless_smoke import write_application
 
 
-def run(target, prefix, kernel, executor, work):
-    stage = work / "stage"
-    stage.mkdir()
-    disk = work / "disk.img"
-    serial = work / "serial.log"
+def qemu_command(target, kernel, stage, work, disk, serial, *, graphics=False):
     qemu = ["-nic", "none", "-display", "none", "-monitor", "none", "-serial", f"file:{serial}"]
     if target == "x32":
-        driver = "x86_64-unknown-ptos-elfx32"
         firmware = Path(os.environ.get("OVMF_DIR", "/usr/share/OVMF"))
         vars_file = work / "vars.fd"
         shutil.copyfile(firmware / "OVMF_VARS_4M.fd", vars_file)
@@ -31,13 +26,24 @@ def run(target, prefix, kernel, executor, work):
                 "-m", "256", "-drive", f"if=pflash,readonly=on,format=raw,file={firmware / 'OVMF_CODE_4M.fd'}",
                 "-drive", f"if=pflash,format=raw,file={vars_file}", "-drive", f"format=raw,file={disk}"]
     else:
-        driver = "arm-unknown-ptos-elf"
         qemu = ["qemu-system-arm", *qemu, "-machine", "virt,highmem=off", "-cpu", "cortex-a7",
                 "-m", "128", "-kernel", str(kernel / "virt-arm.elf"),
                 "-global", "virtio-mmio.force-legacy=false", "-drive", f"if=none,id=disk,format=raw,file={disk}",
                 "-device", "virtio-blk-device,drive=disk"]
+        if graphics:
+            qemu += ["-device", "virtio-gpu-device"]
     if qemu_data := os.environ.get("QEMU_DATA_DIR"):
         qemu += ["-L", qemu_data]
+    return qemu
+
+
+def run(target, prefix, kernel, executor, work):
+    stage = work / "stage"
+    stage.mkdir()
+    disk = work / "disk.img"
+    serial = work / "serial.log"
+    qemu = qemu_command(target, kernel, stage, work, disk, serial)
+    driver = "x86_64-unknown-ptos-elfx32" if target == "x32" else "arm-unknown-ptos-elf"
 
     launcher = Path(__file__).with_name("ptos_launcher.c")
     subprocess.run([prefix / "bin" / f"{driver}-gcc", "--ptos-elf-entry", launcher,

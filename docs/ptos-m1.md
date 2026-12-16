@@ -98,7 +98,7 @@ The [QEMU test runner](../tests/ptos_headless.py) builds a writable FAT disk
 with the native ELF, a test launcher and the fixture. The launcher checks
 the three guest traps in order, exit status 0, and a return to the native
 caller. It also checks missing, non-application and damaged input. Use a
-[pTOS kernel with native ELF vector entry and SIGALRM](https://github.com/kelihlodversson/pTOS/tree/4cdeb87547d6c9e61b2bc14cc0641d9d0ab67afe).
+[CI-pinned pTOS kernel with native ELF vector entry and SIGALRM](https://github.com/kelihlodversson/pTOS/tree/610d684f3b48708aa1cc0b70cb7dd98804f0ae9c).
 
 For regression coverage during the port, the host test runs the same fixture
 and checks successful and rejected launches. The test driver needs Python 3.

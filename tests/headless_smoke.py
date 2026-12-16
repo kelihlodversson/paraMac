@@ -11,25 +11,26 @@ import subprocess
 import tempfile
 
 
-def write_application(path, include_code=True):
+def write_application(path, include_code=True, *, code1=None, size_resource=None):
     # CODE 0 describes the A5 world and a single jump-table entry for CODE 1.
     jump_table = struct.pack(">4H", 0, 0x3F3C, 1, 0xA9F0)  # MOVE.W #1,-(SP); _LoadSeg
-    code0 = struct.pack(">4I", 64, 0, len(jump_table), 32) + jump_table
+    code0 = struct.pack(">4I", 64, 1024 if code1 is not None else 0, len(jump_table), 32) + jump_table
     # CODE 1 calls SysBeep(1), Delay(1) and ExitToShell().
     # MOVEA.W #1,A0 passes one tick to Delay, which returns the count in D0.
-    code1 = struct.pack(">9H", 0, 1, 0x3F3C, 1, 0xA9C8, 0x307C, 1, 0xA03B, 0xA9F4)
-    resources = (code0, code1) if include_code else ()
+    if code1 is None:
+        code1 = struct.pack(">9H", 0, 1, 0x3F3C, 1, 0xA9C8, 0x307C, 1, 0xA03B, 0xA9F4)
+    resources = {b"CODE": (code0, code1)} if include_code else {}
+    if size_resource is not None:
+        resources[b"SIZE"] = (size_resource,)
 
     data = bytearray()
     references = bytearray()
-    for resource_id, code in enumerate(resources):
-        references += struct.pack(">HhII", resource_id, -1, len(data), 0)
-        data += struct.pack(">I", len(code)) + code
-
-    if resources:
-        types = struct.pack(">H4sHH", 0, b"CODE", len(resources) - 1, 10)
-    else:
-        types = struct.pack(">h", -1)
+    types = bytearray(struct.pack(">h", len(resources) - 1))
+    for kind, entries in resources.items():
+        types += struct.pack(">4sHH", kind, len(entries) - 1, 2 + 8 * len(resources) + len(references))
+        for resource_id, content in enumerate(entries):
+            references += struct.pack(">HhII", resource_id, -1, len(data), 0)
+            data += struct.pack(">I", len(content)) + content
     type_list = types + references
     resource_map = struct.pack(">I4H", 0, 0, 0, 28, 28 + len(type_list)) + type_list
     fork_header = struct.pack(">4I", 256, 256 + len(data), len(data), 16 + len(resource_map))
