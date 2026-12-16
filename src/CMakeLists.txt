@@ -450,11 +450,10 @@ set(prefs_sources
 
 source_group(Prefs FILES ${prefs_sources})
 
-set(mactcp_sources
-    mactcp/mactcp.cpp
-)
-
-source_group(MacTCP FILES ${mactcp_sources})
+if(NOT PARAMAC_PTOS)
+    set(mactcp_sources mactcp/mactcp.cpp)
+    source_group(MacTCP FILES ${mactcp_sources})
+endif()
 
 set(util_sources
     util/macstrings.h
@@ -620,6 +619,10 @@ endforeach()
 foreach(FRONT_END ${BUILT_FRONT_ENDS})
     add_executable(executor-${FRONT_END} main.cpp ${platform_resource_files})
     target_link_libraries(executor-${FRONT_END} romlib front-end-headless)
+    if(PARAMAC_PTOS AND CMAKE_SYSTEM_PROCESSOR STREQUAL x86_64)
+        # Pass libm in place so the C++ driver does not move it after libstdc++.
+        target_link_libraries(executor-${FRONT_END} "-Wl,-lm")
+    endif()
     if(${FRONT_END} STREQUAL headless)
         target_compile_definitions(executor-${FRONT_END} PUBLIC -DHEADLESS_ONLY)
     else()

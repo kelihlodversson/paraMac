@@ -170,7 +170,8 @@ void srcblt_rgn(RgnHandle rh, int mode, int log2_bpp,
             srcblt_stub_table = srcblt_shift_fgbk_stubs[mode];
     }
 
-    SETUP_SPECIAL_RGN(rh, srcblt_rgn_start);
+    std::unique_ptr<INTEGER[]> regionBuffer;
+    srcblt_rgn_start = setupSpecialRegion(rh, regionBuffer);
 
     /* Actually do the blit. */
     srcblt_bitmap();

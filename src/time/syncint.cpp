@@ -49,7 +49,9 @@ namespace
     std::mutex mutex;
     std::condition_variable wake_cond;
 #else
+#if !PARAMAC_PTOS
     std::optional<pthread_t> waitingThread;
+#endif
 
     /* True while the emulator thread is alive and can be signalled.  The
      * SIGALRM handler runs on whichever thread the kernel picks, so it must
@@ -124,7 +126,7 @@ void Interrupt::trigger()
 
 #if USE_TIMER_THREAD
     wake_cond.notify_all();
-#else
+#elif !PARAMAC_PTOS
     if(waitingThread && !pthread_equal(pthread_self(), *waitingThread))
         pthread_kill(*waitingThread, SIGALRM);
 #endif
@@ -256,7 +258,9 @@ void SyncintTimer::start()
     s.sa_flags = 0;
     sigaction(SIGALRM, &s, nullptr);
 
+#if !PARAMAC_PTOS
     waitingThread = pthread_self();
+#endif
     waitingThreadActive.store(true, std::memory_order_release);
 
     sigset_t sigs;
@@ -330,6 +334,17 @@ void SyncintTimer::wait()
     // unlock here, in case the subsequent call to syncint_check_interrupt()
     // triggers a call to syncint_post(), which will need to lock 'mutex'.
     lock.unlock();
+#elif PARAMAC_PTOS
+    // Keep an alarm pending while checking for work and entering Psigpause.
+    sigset_t alarm, savedMask;
+    sigemptyset(&alarm);
+    sigaddset(&alarm, SIGALRM);
+    if(pthread_sigmask(SIG_BLOCK, &alarm, &savedMask) == 0)
+    {
+        if(!INTERRUPT_PENDING())
+            sigsuspend(&savedMask);
+        pthread_sigmask(SIG_SETMASK, &savedMask, nullptr);
+    }
 #else
     sigset_t zero_mask;
     sigemptyset(&zero_mask);

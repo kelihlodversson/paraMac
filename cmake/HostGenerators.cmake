@@ -20,7 +20,32 @@ if(CMAKE_CROSSCOMPILING)
         set_target_properties(${generator} PROPERTIES IMPORTED_LOCATION "${program}")
     endforeach()
 else()
-    add_subdirectory(syn68k/syngen)
+    if(PARAMAC_HOST_TOOLS_ONLY)
+        # The generator runs on the build host and emits a 32-bit target stream.
+        # Stage a copy so the port can use the upstream submodule as checked out.
+        find_package(Git REQUIRED)
+        set(syn68k_source "${PROJECT_SOURCE_DIR}/syn68k")
+        set(syn68k_tools "${CMAKE_CURRENT_BINARY_DIR}/syn68k-tools")
+        file(GLOB_RECURSE syngen_files RELATIVE "${syn68k_source}" CONFIGURE_DEPENDS
+            "${syn68k_source}/include/*" "${syn68k_source}/syngen/*")
+        foreach(path IN LISTS syngen_files)
+            configure_file("${syn68k_source}/${path}" "${syn68k_tools}/${path}" COPYONLY)
+        endforeach()
+        set(syngen_patch "${CMAKE_CURRENT_LIST_DIR}/syngen-target-pointers.patch")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${syngen_patch}")
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E env
+            "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}"
+            "${GIT_EXECUTABLE}" apply --no-index "${syngen_patch}"
+            WORKING_DIRECTORY "${syn68k_tools}" RESULT_VARIABLE patch_status)
+        if(NOT patch_status STREQUAL "0")
+            message(FATAL_ERROR "Unable to configure syn68k's 32-bit target opcode generator")
+        endif()
+        add_subdirectory("${syn68k_tools}/syngen" syn68k/syngen)
+        target_include_directories(syngen BEFORE PRIVATE "${syn68k_tools}/include")
+        target_compile_definitions(syngen PRIVATE SYNGEN_TARGET_POINTER_SIZE=4)
+    else()
+        add_subdirectory(syn68k/syngen)
+    endif()
     add_executable(powergenerator PowerCore/generator/PowerGenerator.cc)
     add_executable(map_to_c src/map_to_c/map_to_c.cpp)
     target_include_directories(map_to_c PRIVATE src)

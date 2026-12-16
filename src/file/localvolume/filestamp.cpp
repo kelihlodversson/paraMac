@@ -146,21 +146,31 @@ PathStat Executor::statPath(const fs::path& path)
             s.error = std::error_code((int)error, std::system_category());
     }
 #else
+#if PARAMAC_PTOS
+    struct stat64 st;
+    const auto hostStat = ::stat64;
+#else
     struct stat st;
+    const auto hostStat = ::stat;
+#endif
     int statResult;
     do
     {
-        statResult = ::stat(path.string().c_str(), &st);
+        statResult = hostStat(path.string().c_str(), &st);
     } while(statResult != 0 && errno == EINTR);
 
     if(statResult == 0)
     {
+#if PARAMAC_PTOS
+        s.stamp.mtime = (std::uint64_t)st.st_mtime * 1000000000ull + st.st_mtime_nsec;
+#else
 #if defined(__APPLE__)
         const struct timespec& ts = st.st_mtimespec;
 #else
         const struct timespec& ts = st.st_mtim;
 #endif
         s.stamp.mtime = (std::uint64_t)ts.tv_sec * 1000000000ull + (std::uint64_t)ts.tv_nsec;
+#endif
         s.stamp.size = (std::uint64_t)st.st_size;
         s.stamp.valid = true;
         s.exists = true;

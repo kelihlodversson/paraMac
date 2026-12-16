@@ -26,6 +26,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(CMAKE_SYSTEM_NAME STREQUAL pTOS)
     include(cmake/CheckPTOS.cmake)
     set(PARAMAC_PTOS ON)
+    # syn68k and the Toolbox use stack allocation without a libc declaration.
+    add_compile_definitions(alloca=__builtin_alloca)
 elseif(NOT PARAMAC_HOST_DEVELOPMENT AND NOT PARAMAC_HOST_TOOLS_ONLY)
     message(FATAL_ERROR "Runtime builds target pTOS. Use PARAMAC_HOST_DEVELOPMENT for host-side tests.")
 endif()

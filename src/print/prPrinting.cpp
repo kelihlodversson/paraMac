@@ -656,18 +656,15 @@ void Executor::C_PrCloseDoc(TPPrPort port)
         fflush(ROMlib_printfile);
     }
 
+#if defined(__linux__)
     if(need_pclose)
     {
-#if !defined(CYGWIN32) && !defined(_MSC_VER)
         pclose(ROMlib_printfile);
-#else
-        ; /* CYGWIN32 has no pclose */
-#endif
-#if defined(__linux__)
         signal(SIGPIPE, old_pipe_signal);
-#endif
     }
-    else if(ROMlib_printfile)
+    else
+#endif
+    if(ROMlib_printfile)
     {
         fclose(ROMlib_printfile);
     }

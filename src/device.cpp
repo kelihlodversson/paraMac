@@ -273,7 +273,9 @@ void Executor::callcomp(ParmBlkPtr pbp, ProcPtr comp, OSErr err)
 static void InitBuiltinDrivers()
 {
     InitSerialDriver();
+#if !PARAMAC_PTOS
     InitMacTCPDriver();
+#endif
 }
 
 /*

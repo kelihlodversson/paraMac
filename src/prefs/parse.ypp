@@ -21,7 +21,7 @@ static char validblock = 1;
 static unsigned short crcval;
 
 FILE *configfile;
-int32_t ROMlib_options = 0;
+int ROMlib_options = 0;
 int ROMlib_desired_bpp = 0;
 
 void yyerror(const char *str);

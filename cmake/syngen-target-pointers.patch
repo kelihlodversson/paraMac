@@ -1,0 +1,57 @@
+diff --git a/include/syn68k_private.h b/include/syn68k_private.h
+--- a/include/syn68k_private.h
++++ b/include/syn68k_private.h
+@@ -111,2 +111,6 @@
+-#define PTR_BYTES (sizeof (void *))
++#if defined(SYNGEN) && defined(SYNGEN_TARGET_POINTER_SIZE)
++#define PTR_BYTES SYNGEN_TARGET_POINTER_SIZE
++#else
++#define PTR_BYTES (sizeof (void *))
++#endif
+ #define PTR_WORDS (PTR_BYTES / sizeof (uint16))
+diff --git a/syngen/byteorder.c b/syngen/byteorder.c
+--- a/syngen/byteorder.c
++++ b/syngen/byteorder.c
+@@ -575,3 +575,3 @@
+     info.order = BO_NATIVE;
+-    info.size  = sizeof (void *);
++    info.size  = PTR_BYTES;
+     info.sgnd  = TRUE;
+@@ -588,3 +588,3 @@
+     info.order = BO_NATIVE;
+-    info.size  = sizeof (void *);
++    info.size  = PTR_BYTES;
+     info.sgnd  = FALSE;
+diff --git a/syngen/generatecode.c b/syngen/generatecode.c
+--- a/syngen/generatecode.c
++++ b/syngen/generatecode.c
+@@ -140,16 +140,15 @@
+     {
+-#if SIZEOF_CHAR_P != 8
+-      fputs ("\n#ifdef PROFILE\n"
+-	     "       profile_block (hash_lookup "
+-	     "(READUL (US_TO_SYN68K (code) - 4)));\n"
+-	     "#endif\n",
+-	     syn68k_c_stream);
+-#else
+-      fputs ("\n#ifdef PROFILE\n"
+-	     "       profile_block (hash_lookup "
+-	     "(READUL_US ((unsigned long)code - 4)));\n"
+-	     "#endif\n",
+-	     syn68k_c_stream);
+-#endif
+-
++      if (PTR_BYTES != 8)
++        fputs ("\n#ifdef PROFILE\n"
++               "       profile_block (hash_lookup "
++               "(READUL (US_TO_SYN68K (code) - 4)));\n"
++               "#endif\n",
++               syn68k_c_stream);
++      else
++        fputs ("\n#ifdef PROFILE\n"
++               "       profile_block (hash_lookup "
++               "(READUL_US ((unsigned long)code - 4)));\n"
++               "#endif\n",
++               syn68k_c_stream);
++
+ #if defined (SYNCHRONOUS_INTERRUPTS) && !defined (GENERATE_NATIVE_CODE)

@@ -179,7 +179,7 @@ OSErr Executor::hfsPBGetWDInfo(WDPBPtr pb, Boolean async)
                 str255assign(pb->ioNamePtr, (StringPtr)vcbp->vcbVN);
             pb->ioWDProcID = 0;
             pb->ioVRefNum = pb->ioWDVRefNum = vcbp->vcbVRefNum;
-            pb->ioWDDirID = (vcbp == LM(DefVCBPtr)) ? DefDirID : toGuest(2);
+            pb->ioWDDirID = (vcbp == LM(DefVCBPtr)) ? DefDirID : toGuest(LONGINT{2});
             foundelsewhere = true;
         }
     }

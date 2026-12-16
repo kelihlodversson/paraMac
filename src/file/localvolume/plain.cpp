@@ -7,6 +7,11 @@
 #include <rsys/macros.h>
 #include <rsys/unixio.h>
 
+#if PARAMAC_PTOS
+#include <climits>
+#include <mint/mintbind.h>
+#endif
+
 #ifdef _WIN32
 #define NOMINMAX 1
 #include <windows.h>
@@ -134,6 +139,14 @@ void PlainDataFork::setEOF(size_t sz)
 {
 #if defined(_WIN32)
     chsize(fd, sz);
+#elif PARAMAC_PTOS
+    constexpr short truncateCommand = 0x4604; // MiNT FTRUNCATE
+    if(sz > LONG_MAX)
+        throw hostError(EFBIG);
+    long length = sz;
+    long result = Fcntl(fd, reinterpret_cast<long>(&length), truncateCommand);
+    if(result < 0)
+        throw hostError(-result);
 #else
     ftruncate(fd, sz);
 #endif

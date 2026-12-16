@@ -28,7 +28,9 @@
 
 #include <rsys/paths.h>
 
-#ifdef _WIN32
+#if PARAMAC_PTOS
+#include <mint/osbind.h>
+#elif defined(_WIN32)
 #define NOMINMAX 1
 #include <windows.h>
 #endif
@@ -1019,6 +1021,14 @@ std::optional<FSSpec> LocalVolume::nativePathToFSSpec(const fs::path& inPath)
     auto path = fs::canonical(inPath, ec);
     if(ec)
         return {};
+#if PARAMAC_PTOS
+    auto spelling = path.generic_string();
+    if(path.has_root_name() && spelling[0] >= 'a' && spelling[0] <= 'z')
+    {
+        spelling[0] -= 'a' - 'A';
+        path = spelling;
+    }
+#endif
 
     ItemPtr item;
     try
@@ -1115,7 +1125,21 @@ static void MountLocalVolume(fs::path root)
 
 void Executor::MountLocalVolumes()
 {
-#ifdef _WIN32
+#if PARAMAC_PTOS
+    const auto drives = static_cast<std::uint32_t>(Drvmap());
+    const int current = Dgetdrv();
+    auto mount = [](int drive) {
+        std::error_code ec;
+        fs::path root = std::string(1, 'A' + drive) + ":/";
+        if(fs::is_directory(root, ec))
+            MountLocalVolume(root);
+    };
+    if(current >= 0 && current < 26)
+        mount(current);
+    for(int drive = 0; drive < 26; ++drive)
+        if(drive != current && (drives & (1u << drive)))
+            mount(drive);
+#elif defined(_WIN32)
     uint32_t drives = ::GetLogicalDrives();
     for(int i = 0; i < 26; i++)
         if(drives & (1 << i))

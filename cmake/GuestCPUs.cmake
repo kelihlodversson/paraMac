@@ -1,6 +1,18 @@
 # Use syn68k's runtime build rules with the native syngen target.
 add_subdirectory(syn68k/runtime)
 target_include_directories(syn68k PRIVATE "${PROJECT_SOURCE_DIR}/syn68k")
+if(PARAMAC_PTOS AND (NOT CMAKE_BUILD_TYPE OR CMAKE_BUILD_TYPE STREQUAL Debug))
+    # Guest callbacks can re-enter the interpreter on the same native stack.
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/syn68k/runtime/syn68k.c"
+        TARGET_DIRECTORY syn68k PROPERTIES COMPILE_OPTIONS -O1)
+endif()
+if(PARAMAC_PTOS AND CMAKE_SYSTEM_PROCESSOR STREQUAL x86_64)
+    # syn68k otherwise treats __x86_64__ as evidence of 64-bit pointers.
+    target_compile_definitions(syn68k PUBLIC SIZEOF_CHAR_P=${CMAKE_SIZEOF_VOID_P})
+elseif(PARAMAC_PTOS AND CMAKE_SYSTEM_PROCESSOR STREQUAL arm)
+    # ExitToShell throws through the interpreter's C frames on ARM EHABI.
+    target_compile_options(syn68k PRIVATE -funwind-tables)
+endif()
 if(MSVC)
     if(NOT CMAKE_CROSSCOMPILING)
         target_compile_options(syngen PRIVATE /we4311 /we4312)
