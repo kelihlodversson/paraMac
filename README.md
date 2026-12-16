@@ -67,7 +67,7 @@ Building and Running
 --------------------
 
 M1 targets headless pTOS x32 and ARM. CMake defaults to x32 and provides
-`cmake/ptos-arm.cmake` for ARM. Both require pTOS SDK 1.0.6 with its
+`cmake/ptos-arm.cmake` for ARM. Both require pTOS SDK 1.0.7 with its
 hosted C++20 component. See the
 [M1 build and test workflow](docs/ptos-m1.md) for generator build instructions,
 host regression tests, and the remaining work for a native executable.

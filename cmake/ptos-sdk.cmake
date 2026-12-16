@@ -14,7 +14,7 @@ if(NOT CMAKE_C_COMPILER OR NOT EXISTS "${CMAKE_C_COMPILER}" OR
    NOT CMAKE_CXX_COMPILER OR NOT EXISTS "${CMAKE_CXX_COMPILER}")
     message(FATAL_ERROR
         "ParaMac requires the ${ptos_triple} gcc and g++ drivers. Set PTOS_SDK_ROOT or add their bin directory to PATH. "
-        "Use pTOS SDK 1.0.6 or newer with its matching hosted C++ component. "
+        "Use pTOS SDK 1.0.7 or newer with its matching hosted C++ component. "
         "See docs/ptos-m1.md.")
 endif()
 

@@ -72,7 +72,7 @@ jobs:
             sdk_arch: arm
             sdk_root: /opt/ptos/arm
     env:
-      PTOS_SDK_VERSION: '1.0.6'
+      PTOS_SDK_VERSION: '1.0.7'
       PTOS_TARGET: ${{ matrix.target }}
       PTOS_SDK_ARCH: ${{ matrix.sdk_arch }}
       PTOS_SDK_ROOT: ${{ matrix.sdk_root }}

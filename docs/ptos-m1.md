@@ -29,11 +29,11 @@ runtime or host-test tree for older submodule CMake files.
 
 ## Cross-build status
 
-[pTOS SDK 1.0.6](https://github.com/kelihlodversson/pTOS-toolchain/releases/tag/v1.0.6)
+[pTOS SDK 1.0.7](https://github.com/kelihlodversson/pTOS-toolchain/releases/tag/v1.0.7)
 is the baseline for both targets. It uses GCC 16.2.0, GNU Binutils 2.45
 and pt/libc. The hosted C++ component supplies static libstdc++, libsupc++
-and libm. SDK 1.0.6 provides native threads and TLS, monotonic timing,
-and `std::filesystem` integration.
+and libm. The SDK provides native threads and TLS, monotonic timing,
+`std::filesystem` integration, and libc signal and interval-timer interfaces.
 
 | Target | Debian packages (matching versions) | Default SDK prefix | CMake toolchain |
 | --- | --- | --- | --- |
@@ -55,8 +55,8 @@ cmake --build build/ptos-arm --parallel
 For x32, use `build/ptos-x32`, `cmake/ptos-x32.cmake`, and the x32 SDK prefix
 from the table. The prefix can be omitted when both target drivers are on
 `PATH`. CMake verifies the pTOS ABI and links its C++20 probe using exceptions,
-threads, TLS, a monotonic clock and filesystem operations. It searches the
-compiler's sysroot and any target dependency prefixes supplied via
+threads, TLS, a monotonic clock, filesystem operations, and signal and timer
+calls. It searches the compiler's sysroot and any target dependency prefixes supplied via
 `CMAKE_FIND_ROOT_PATH`. The intended output is `paramac.elf` in the selected
 build directory.
 
@@ -93,7 +93,7 @@ For target acceptance, add the fixture and native ELF to a writable FAT disk
 image for each pTOS QEMU boot. Use a kernel and EmuCON with native ELF vector
 entry, managed threads, and TLS, as in the
 [SDK runtime test fixture](https://github.com/kelihlodversson/pTOS/tree/cd651cbde6167a737a28c1fc3f4f65c225a850a0).
-The [SDK QEMU runner](https://github.com/kelihlodversson/pTOS-toolchain/blob/v1.0.6/tests/cxx-qemu.py)
+The [SDK QEMU runner](https://github.com/kelihlodversson/pTOS-toolchain/blob/v1.0.7/tests/cxx-qemu.py)
 shows the x32 UEFI PC and ARM Cortex-A7 `virt` configurations. Verify ELF32,
 the corresponding machine type, and program type EXEC with the SDK's
 `readelf -h`. From EmuCON, launch with
@@ -115,7 +115,7 @@ ctest --test-dir build/host-test -LE xfail --output-on-failure
 
 [ParaMac CI](../.github/workflows/build.yml) uses Linux build hosts. The headless
 regression runs the 68k launch fixture and the CTest suite with LMDB enabled
-and disabled. The x32 and ARM jobs install checksummed SDK 1.0.6 Debian
+and disabled. The x32 and ARM jobs install checksummed SDK 1.0.7 Debian
 packages, configure ParaMac, link the hosted C++20 probe and generate the
 Toolbox, QuickDraw and both guest CPU sources with native tools.
 
@@ -133,9 +133,8 @@ cmake --build "build/ptos-$target" --target paramac-generated-sources \
   syn68k/runtime/syn68k.c PowerCore/generated.interpret1.h
 ```
 
-Full configuration now succeeds on both targets. Compilation first stops in
-syn68k because the SDK lacks the `signal.h` interface used by its interrupt
-state. The native Macintosh application test in QEMU remains pending.
+SDK 1.0.7 supplies the `signal.h` interface used by syn68k. The native
+Macintosh application test in QEMU remains pending.
 
 ## Licenses
 
@@ -147,4 +146,4 @@ state. The native Macintosh application test in QEMU remains pending.
 | LMDB and lmdbxx | OpenLDAP Public License and Unlicense respectively. See `lmdb/libraries/liblmdb/LICENSE` and `lmdbxx/UNLICENSE`. |
 | Standalone Asio, nlohmann/json and libpng | The optional control tools use Asio (BSL-1.0) and nlohmann/json (MIT). The MCP client also uses libpng under the PNG Reference Library license. |
 | CMakeRC, GoogleTest | MIT and BSD-3-Clause respectively in their submodules. GoogleTest is used by host tests. |
-| GCC runtime, pt/libc and libm | The SDK carries the GCC Runtime Library Exception and pt/libc's LGPL-2.1-or-later license. The hosted C++ component also includes Newlib's math library and its license notices. See the [SDK packaging guide](https://github.com/kelihlodversson/pTOS-toolchain/blob/v1.0.6/packaging/README.md) and [pinned pt/libc source](https://github.com/kelihlodversson/pt-libc/tree/8e3ffa4487ea9aac33d404fc9abe43beb26d0154). |
+| GCC runtime, pt/libc and libm | The SDK carries the GCC Runtime Library Exception and pt/libc's LGPL-2.1-or-later license. The hosted C++ component also includes Newlib's math library and its license notices. See the [SDK packaging guide](https://github.com/kelihlodversson/pTOS-toolchain/blob/v1.0.7/packaging/README.md) and [pinned pt/libc source](https://github.com/kelihlodversson/pt-libc/tree/2837d06e2ba6cc73e05b9e8f665c309b75bcf9df). |
