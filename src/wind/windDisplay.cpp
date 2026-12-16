@@ -12,11 +12,13 @@
 /* get {C}PORT_... accessors */
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 
 using namespace Executor;
 
 void Executor::C_SetWTitle(WindowPtr w, ConstStringPtr t)
 {
+    WindowUpdateScope update;
     if(!w || !t)
         return;
     PtrToXHand((Ptr)t, (Handle)WINDOW_TITLE(w), (LONGINT)t[0] + 1);
@@ -61,6 +63,7 @@ WindowPtr Executor::C_FrontWindow()
 
 void Executor::C_HiliteWindow(WindowPtr w, Boolean flag)
 {
+    WindowUpdateScope update;
     if(!w)
         return;
     ThePortGuard guard(wmgr_port);
@@ -80,6 +83,7 @@ void Executor::C_HiliteWindow(WindowPtr w, Boolean flag)
 
 void Executor::C_BringToFront(WindowPtr w)
 {
+    WindowUpdateScope update;
     WindowPeek wp;
     RgnHandle hidden;
 
@@ -118,6 +122,7 @@ void Executor::C_BringToFront(WindowPtr w)
 
 void Executor::C_SelectWindow(WindowPtr w)
 {
+    WindowUpdateScope update;
     WindowPtr cactive;
 
     cactive = FrontWindow();
@@ -133,6 +138,7 @@ void Executor::C_SelectWindow(WindowPtr w)
 
 void Executor::C_ShowHide(WindowPtr w, Boolean flag)
 {
+    WindowUpdateScope update;
     if(flag && !WINDOW_VISIBLE(w))
     {
         WINDOW_VISIBLE(w) = true;
@@ -197,6 +203,7 @@ void Executor::C_ShowHide(WindowPtr w, Boolean flag)
 
 void Executor::C_HideWindow(WindowPtr w)
 {
+    WindowUpdateScope update;
     WindowPeek nextvis;
 
     if(!w)
@@ -218,6 +225,7 @@ void Executor::C_HideWindow(WindowPtr w)
 
 void Executor::C_ShowWindow(WindowPtr w)
 {
+    WindowUpdateScope update;
     WindowPeek t;
 
     if(!w)
@@ -242,6 +250,7 @@ void Executor::C_ShowWindow(WindowPtr w)
 
 void Executor::C_SendBehind(WindowPtr w, WindowPtr behind)
 {
+    WindowUpdateScope update;
     GUEST<WindowPeek> *wpp;
     WindowPeek oldfront, newfront, oldbehind;
     RgnHandle temprgn;
@@ -320,6 +329,7 @@ void Executor::C_SendBehind(WindowPtr w, WindowPtr behind)
 
 void Executor::C_DrawGrowIcon(WindowPtr w)
 {
+    WindowUpdateScope update;
     if(!ROMlib_emptyvis && WINDOW_VISIBLE(w))
     {
         ThePortGuard guard(wmgr_port);

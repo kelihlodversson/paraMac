@@ -45,6 +45,7 @@
 #include <list/list.h>
 #include <menu/menu.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 #include <sound/soundopts.h>
 #include <rsys/stdfile.h> /* for unixmount */
 #include <base/traps.impl.h>
@@ -189,6 +190,7 @@ PASCAL_FUNCTION_PTR(unixmount);
 
 void Executor::InitLowMem()
 {
+    resetWindowFrontend();
     setup_trap_vectors();
 
     /*

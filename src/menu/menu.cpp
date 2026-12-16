@@ -28,6 +28,7 @@
 #include <quickdraw/quick.h>
 #include <mman/mman.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 #include <rsys/hook.h>
 #include <res/resource.h>
 #include <rsys/aboutbox.h>
@@ -76,6 +77,7 @@ void Executor::C_InvalMenuBar()
 
 void Executor::C_DrawMenuBar()
 {
+    WindowUpdateScope update;
     if(LM(MBDFHndl))
     {
         LM(TheMenu) = 0;

@@ -13,6 +13,7 @@
 
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 #include <menu/menu.h>
 
 using namespace Executor;
@@ -104,6 +105,7 @@ Boolean Executor::C_TrackGoAway(WindowPtr w, Point p)
 void Executor::C_ZoomWindow(WindowPtr wp, INTEGER part,
                             Boolean front) /* IMIV-50 */
 {
+    WindowUpdateScope update;
     RgnHandle behind;
 #if !defined(No_STEF_zoommods)
     Boolean instdstate;

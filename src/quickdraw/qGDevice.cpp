@@ -12,6 +12,7 @@
 
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 #include <vdriver/vdriver.h>
 #include <commandline/flags.h>
 #include <vdriver/autorefresh.h>
@@ -480,6 +481,7 @@ static void gd_update_all_ports(GDHandle gdh, GUEST<Ptr> oldBaseAddr, Rect oldGD
 
 void Executor::gd_vdriver_mode_changed()
 {
+    WindowUpdateScope update;
     PixMapHandle gd_pixmap = GD_PMAP(LM(MainDevice));
 
     GUEST<Ptr> oldBase = PIXMAP_BASEADDR(gd_pixmap);    // store this pointer as GUEST<Ptr> because we might be changing memory mappings

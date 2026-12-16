@@ -19,6 +19,7 @@
 #include <hfs/hfs.h>
 #include <base/cpu.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 #include <rsys/segment.h>
 #include <vdriver/vdriver.h>
 #include <rsys/executor.h>
@@ -216,6 +217,7 @@ void Executor::C_ExitToShell()
             pm_window_closed((WindowPtr)t_w);
     }
     LM(WindowList) = 0;
+    resetWindowFrontend();
 
     if(!ROMlib_exit
        && (!beenhere
