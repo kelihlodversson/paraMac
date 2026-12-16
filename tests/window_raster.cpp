@@ -43,6 +43,8 @@ public:
     std::shared_ptr<const WindowFrame> frame;
 };
 
+}
+
 LONGINT C_raster_test_wdef(INTEGER, WindowPtr window, INTEGER message, LONGINT)
 {
     if(message == wDraw)
@@ -58,6 +60,9 @@ LONGINT C_raster_test_wdef(INTEGER, WindowPtr window, INTEGER message, LONGINT)
     return 0;
 }
 PASCAL_FUNCTION_PTR(raster_test_wdef);
+
+namespace
+{
 
 class WindowRasterTest : public testing::Test
 {
@@ -249,9 +254,9 @@ TEST_F(WindowRasterTest, CustomWindowDefinitionDrawsIntoTheManagerTarget)
     const auto saved = WINDOW_DEF_PROC(window).get();
     const auto code = NewHandle(6);
     ASSERT_NE(code, nullptr);
-    auto* instruction = reinterpret_cast<GUEST<uint16_t>*>(*code);
+    auto* instruction = reinterpret_cast<GUEST<uint16_t>*>((*code).get());
     instruction[0] = 0x4ef9;  // 68k JMP to the fixture's WDEF.
-    const auto entry = US_TO_SYN68K(&raster_test_wdef);
+    const auto entry = uint32_t(guest_cast<LONGINT>(&raster_test_wdef));
     instruction[1] = entry >> 16;
     instruction[2] = entry & 0xffff;
     WINDOW_DEF_PROC(window) = code;
