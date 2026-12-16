@@ -72,6 +72,9 @@ hosted C++20 component. See the
 [M1 build and test workflow](docs/ptos-m1.md) for generator build instructions,
 native ELF builds, and headless tests in QEMU.
 
+On a graphical pTOS session, select the [rootless CUIS/CDIS frontend](docs/ptos-m3.md)
+to launch a Macintosh application in native windows.
+
 For existing Executor builds on Linux, macOS or Windows, including Qt, SDL, X11, Wayland and Nix instructions, refer to the [parent project documentation](https://github.com/autc04/executor).
 
 Overview
