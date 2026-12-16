@@ -39,6 +39,16 @@ calls through the hook table, enabling applications to override drawing.
 **Depth conversion**: `dcconvert.cpp` and `qPixMapConv.cpp` handle conversion between
 different pixel depths when blitting to a port with a different depth than the source.
 
+**Retained window rasters**: the native pTOS frontend keeps guest-format
+pixel storage per window. `windowRaster.cpp` gives the drawing routines a
+PixMap in the destination port's coordinate space. The guest's public port
+geometry and logical clip regions remain under Window Manager control.
+The Window Manager port targets the owning window during WDEF drawing.
+`CopyBits` resolves source and destination port identities independently.
+The resulting damage is associated with that window when the outer drawing
+operation completes. CDIS performs physical occlusion. See
+[pTOS rootless windows](../ptos-m3.md).
+
 **Fonts**: `font.cpp` and `qText.cpp` implement font rendering. Executor ships a set of
 bitmap fonts in the bundled System resource file. `fontIMVI.cpp` handles the Font
 Manager IM VI interface.

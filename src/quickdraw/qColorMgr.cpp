@@ -132,8 +132,8 @@ rgb_diff(RGBColor *rgb1p, RGBColor *rgb2p)
      | (((rgb)->green >> (16 - (resolution))) << (resolution))   \
      | (((rgb)->blue >> (16 - (resolution)))))
 
-static uint32_t
-ROMlib_search_proc(RGBColor *rgb)
+uint32_t
+Executor::ROMlib_search_proc(RGBColor *rgb)
 {
     GDHandle gd;
     int pixel_size;

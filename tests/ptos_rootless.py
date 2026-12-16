@@ -62,6 +62,7 @@ def run(target, kernel, executor, work, screenshot=None):
         red, blue = (255, 0, 0), (0, 0, 255)
         red_only, gem_only, all_three = (83, 91), (181, 145), (231, 183)
         blue_only, moved, last = (388, 212), (359, 333), (426, 376)
+        patch, moved_patch = (300, 215), (390, 348)
         green = lambda pixel: pixel and pixel[1] > 100 and max(pixel[0], pixel[2]) < 40
 
         def scene(number, green_overlap=False, **checks):
@@ -69,9 +70,11 @@ def run(target, kernel, executor, work, screenshot=None):
                 stages = re.findall(r"^\s*SysBeep\(\s*(\d+)\s*\)", output, re.MULTILINE)
                 if not stages or int(stages[-1]) != number:
                     return False
-                pixels = colours(red_only, gem_only, all_three, blue_only, moved, last)
+                pixels = colours(red_only, gem_only, all_three, blue_only, moved, last, patch, moved_patch)
                 return (pixels.get(red_only) == red and green(pixels.get(gem_only))
                         and (not green_overlap or green(pixels.get(all_three)))
+                        and (not checks.get("original") or pixels.get(patch) == red)
+                        and (not checks.get("moved") or pixels.get(moved_patch) == red)
                         and all(pixels.get(point) == blue if expected else pixels.get(point) != blue
                                 for point, expected in ((all_three, checks.get("overlap", False)),
                                                         (blue_only, checks.get("original", False)),
@@ -83,7 +86,7 @@ def run(target, kernel, executor, work, screenshot=None):
         try:
             assert "QMP" in json.loads(process.stdout.readline())
             command(process, "qmp_capabilities")
-            wait(lambda output: "ParaMac scene: GEM ready" in output)
+            wait(lambda output: "ParaMac scene: GEM ready" in output, seconds=45)
             scene(11, green_overlap=True)
             scene(12, overlap=True, original=True)
             if screenshot:

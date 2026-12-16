@@ -11,6 +11,9 @@
 #include <quickdraw/cquick.h>
 #include <mman/tempalloc.h>
 
+#include <quickdraw/windowRaster.h>
+#include <quickdraw/rgbutil.h>
+
 using namespace Executor;
 
 /* these stubs are here to make my Pic V2 code work */
@@ -49,9 +52,14 @@ void Executor::C_SetStdCProcs(CQDProcs *cProcs) /* IMV-77 */
 void Executor::C_GetCPixel(INTEGER h, INTEGER v, RGBColor *pixelp)
 {
     PixMap temp_pm;
-    uint8_t temp_fbuf[4];
+    uint8_t temp_fbuf[4] = {};
     Rect src_rect, dst_rect;
     GrafPtr port = qdGlobals().thePort;
+    if(auto pixel = readWindowPortPixel(port, h, v))
+    {
+        *pixelp = *pixel;
+        return;
+    }
     CTabHandle ctab;
     ColorSpec *cspec;
     int pixval;
@@ -91,7 +99,17 @@ void Executor::C_GetCPixel(INTEGER h, INTEGER v, RGBColor *pixelp)
 
     if(bpp > 8)
     {
-        gui_fatal("> 8bpp unimplemented");
+        uint32_t pixel = 0;
+        if(bpp == 16)
+        {
+            uint16_t word;
+            std::memcpy(&word, temp_fbuf, sizeof(word));
+            pixel = word;
+        }
+        else
+            std::memcpy(&pixel, temp_fbuf, sizeof(pixel));
+        const auto* format = pixmap_rgb_spec(&temp_pm);
+        format->pixel_to_rgbcolor(format, pixel, pixelp);
     }
     else
     {

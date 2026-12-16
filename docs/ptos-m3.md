@@ -39,12 +39,22 @@ under the CUIS display lock. Failure keeps the previous binding and geometry.
 The frontend retries on subsequent guest updates. The host tests exercise
 allocation, binding and configure failures with an instrumented backend.
 
-QuickDraw's guest screen remains an in-memory drawing source for M3. The
-frontend copies visible damaged spans into each retained surface, excluding
-higher guest windows. CDIS handles occlusion by native peers. The guest
-screen is never presented as a host window. Drawing independently of guest
-occlusion, including repainting newly revealed content without the guest
-screen, is tracked in M4.
+QuickDraw paints each window into its own guest-format PixMap. The port
+keeps its logical screen origin and Macintosh clipping rules. The raster
+origin is relative to the window's content and includes its WDEF frame.
+Standard drawing, WDEF callbacks and `CopyBits` resolve their target before
+writing pixels. `CopyBits` can read an obscured window without sampling the
+window in front of it. Offscreen GWorlds keep their own devices and pixels.
+
+Window Manager operations publish damage after their nested drawing
+completes. The frontend converts damaged areas from the corresponding
+window's indexed, RGB555 or RGB888 storage into its CDIS mapping. Move and
+hide preserve the pixels. Resize preserves the overlap in content
+coordinates and initializes the newly allocated area with the window
+background. Palette updates repaint the affected mappings and depth
+changes convert the retained pixels. CDIS applies physical occlusion and
+composes the surfaces with native windows. Direct access to the guest
+`screenBits` bitmap is tracked in M8.
 
 CUIS currently provides global show and raise operations. ParaMac raises a
 new guest front only if its previous front window still leads the global
@@ -58,8 +68,10 @@ Input and control routing are tracked in M5, and menu integration in M6.
 CI uses the desktop kernel configurations on x32 and ARM. It boots a
 native GEM peer that launches the same generated Macintosh application.
 The QMP test checks the red and blue Macintosh windows and green GEM window
-at overlapping screen coordinates. It samples the stages for hide, show,
-move, resize, disposal, guest exit and GEM cleanup. Pass
+at overlapping screen coordinates, including a patch copied from the window
+below. It samples hide, show, move, resize and a 32-to-16-bit depth change
+without asking the application to repaint the retained pixels. It also checks
+disposal, guest exit and GEM cleanup. Pass
 `--screenshot /path/to/scene.ppm` to `tests/ptos_rootless.py` to save the
 verified three-window scene. Use the [CI workflow](../.github/workflows/build.yml)
 for the kernel, GEM peer and runner commands.

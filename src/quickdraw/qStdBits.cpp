@@ -21,6 +21,9 @@
 #include <commandline/flags.h>
 #include <mman/tempalloc.h>
 
+#include <quickdraw/windowRaster.h>
+#include <wind/windFrontend.h>
+
 using namespace Executor;
 
 static void ROMlib_real_copy_bits(PixMap *src, PixMap *dst,
@@ -391,6 +394,7 @@ void Executor::ROMlib_bogo_stdbits(BitMap *src_bogo_map, BitMap *dst_bogo_map,
                                    const Rect *src_rect, const Rect *dst_rect,
                                    short mode, RgnHandle mask)
 {
+    WindowUpdateScope update;
     Rect dummy_rect;
 
     PixMap dummy_space[2];
@@ -418,6 +422,9 @@ void Executor::ROMlib_bogo_stdbits(BitMap *src_bogo_map, BitMap *dst_bogo_map,
      to unlock those handles on the way out */
     canonicalize_bogo_map(src_bogo_map, &src, &cleanup_info[0]);
     canonicalize_bogo_map(dst_bogo_map, &dst, &cleanup_info[1]);
+    PixMap srcLocal, dstLocal;
+    src = redirectWindowPixmap(src, src_bogo_map, srcLocal);
+    dst = redirectWindowPixmap(dst, dst_bogo_map, dstLocal);
 
     if(qdGlobals().thePort->picSave)
     {
@@ -438,6 +445,7 @@ static void StdBitsPicSaveFlag(const BitMap *src_bogo_map,
                                   INTEGER mode, RgnHandle mask,
                                   Boolean savepic)
 {
+    WindowUpdateScope update;
     Rect dummy_rect;
 
     /* we want the actual port bits, no fooling; so don't use the
@@ -469,6 +477,9 @@ static void StdBitsPicSaveFlag(const BitMap *src_bogo_map,
      to unlock those handles on the way out */
     canonicalize_bogo_map(src_bogo_map, &src, &cleanup_info[0]);
     canonicalize_bogo_map(dst_bogo_map, &dst, &cleanup_info[1]);
+    PixMap srcLocal, dstLocal;
+    src = redirectWindowPixmap(src, src_bogo_map, srcLocal);
+    dst = redirectWindowPixmap(dst, dst_bogo_map, dstLocal);
 
     if(savepic)
     {
@@ -546,7 +557,12 @@ ROMlib_real_copy_bits_helper(PixMap *src, PixMap *dst,
     }
 
     ROMlib_fg_bk(&fg_color, &bk_color, nullptr, nullptr, dst_rgb_spec,
-                 active_screen_addr_p(dst), dst_depth <= 8);
+                 active_screen_addr_p(dst) || isWindowRaster(dst), dst_depth <= 8);
+
+    // A pixmap copy transfers its own colours. Foreground/background
+    // substitution is for monochrome sources such as text and masks.
+    if(mode == srcCopy && src->pixelSize > 1 && (isWindowRaster(src) || isWindowRaster(dst)))
+        pixmap_black_white(dst, &fg_color, &bk_color);
 
     if(dst_depth == 1)
     {   // FIXME: HACK - do not colorize when dst is 1-bit
@@ -772,6 +788,32 @@ ROMlib_real_copy_bits(PixMap *src, PixMap *dst,
                       INTEGER mode, RgnHandle mask)
 {
     bool shrink_first_p;
+    Rect clippedSource, clippedDestination;
+    if(isWindowRaster(src))
+    {
+        if(!SectRect(src_rect, &src->bounds, &clippedSource))
+            return;
+        if(!EqualRect(&clippedSource, src_rect))
+        {
+            // Transfer the source clipping to the destination before the
+            // scaler reads from the smaller, independent bitmap.
+            const auto project = [](int edge, int origin, int extent, int dstOrigin, int dstExtent) {
+                return int16_t(dstOrigin + ((edge - origin) * int64_t(dstExtent) + extent - 1) / extent);
+            };
+            const auto x = [&](int edge) {
+                return project(edge, src_rect->left, RECT_WIDTH(src_rect), dst_rect->left, RECT_WIDTH(dst_rect));
+            };
+            const auto y = [&](int edge) {
+                return project(edge, src_rect->top, RECT_HEIGHT(src_rect), dst_rect->top, RECT_HEIGHT(dst_rect));
+            };
+            clippedDestination = Rect{y(clippedSource.top), x(clippedSource.left),
+                                      y(clippedSource.bottom), x(clippedSource.right)};
+            if(EmptyRect(&clippedDestination))
+                return;
+            src_rect = &clippedSource;
+            dst_rect = &clippedDestination;
+        }
+    }
 
     if(src->pixelSize == dst->pixelSize)
         shrink_first_p = false;

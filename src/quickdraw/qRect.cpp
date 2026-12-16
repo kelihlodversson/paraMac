@@ -129,7 +129,9 @@ void Executor::C_PtToAngle(const Rect *rp, Point p, GUEST<INTEGER> *angle)
 
 Boolean Executor::C_EqualRect(const Rect *r1, const Rect *r2)
 {
-    return *reinterpret_cast<const uint64_t*>(r1) == *reinterpret_cast<const uint64_t*>(r2);
+    // Guest rectangles can start on a two-byte boundary, including CODE data.
+    return r1->top == r2->top && r1->left == r2->left
+        && r1->bottom == r2->bottom && r1->right == r2->right;
 }
 
 /* see regular.c for {Frame, Paint, Erase, Invert, Fill} Rect */

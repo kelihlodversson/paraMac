@@ -56,13 +56,20 @@ def write_window_application(path):
     stage(11)
     window(7, "second", "blue_title")
     paint(7, "blue", "blue_port")
+    # Copy a patch from the part of Red already covered by Blue and GEM.
+    # The source pixels must come from Red's backing store.
+    emit(0x2246, 0x4869, 2, 0x2447, 0x486A, 2)  # PEA 2(A1), PEA 2(A2)
+    address("copy_source")
+    address("copy_destination")
+    word(0)
+    long(0)
+    emit(0xA8EC)  # CopyBits
     stage(12)
     pointer(7)
     emit(0xA916)  # HideWindow
     stage(13)
     pointer(7)
     emit(0xA915)  # ShowWindow
-    paint(7, "blue", "blue_port")
     stage(14)
     pointer(7)
     word(300)
@@ -74,7 +81,12 @@ def write_window_application(path):
     word(104)
     word(0x100)
     emit(0xA91D)  # SizeWindow
-    paint(7, "blue", "small_port")
+    emit(0x4267, 0x42A7, 0xAA2A)  # Word result slot, GetMainDevice result
+    word(16)
+    word(0)
+    word(0)
+    emit(0x303C, 0x0A13, 0xAAA2)  # SetDepth through PaletteDispatch
+    emit(0x4A5F, 0x6702, 0xA9F4)  # Exit early if SetDepth returned an error.
     stage(15)
     pointer(7)
     emit(0xA914)  # DisposeWindow
@@ -90,7 +102,8 @@ def write_window_application(path):
         "blue": struct.pack(">3H", 0, 0, 65535),
         "red_port": struct.pack(">4h", 0, 0, 182, 210),
         "blue_port": struct.pack(">4h", 0, 0, 112, 210),
-        "small_port": struct.pack(">4h", 0, 0, 104, 127),
+        "copy_source": struct.pack(">4h", 120, 185, 140, 205),
+        "copy_destination": struct.pack(">4h", 55, 83, 75, 103),
     }
     labels = {}
     for name, value in data.items():

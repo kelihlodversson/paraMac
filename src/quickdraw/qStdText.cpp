@@ -19,6 +19,8 @@
 #include <rsys/safe_alloca.h>
 #include <algorithm>
 
+#include <wind/windFrontend.h>
+
 using namespace Executor;
 
 #undef ALLOCABEGIN
@@ -729,6 +731,7 @@ Executor::set_text_printing(bool state)
 
 void Executor::C_StdText(INTEGER n, Ptr textbufp, Point num, Point den)
 {
+    WindowUpdateScope update;
     /*  if (!ROMlib_text_output_disabled_p) */
     {
         GUEST<Point> swapped_num;

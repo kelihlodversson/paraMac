@@ -21,6 +21,7 @@
 #include <base/functions.impl.h>
 #include <util/handle_vector.h>
 #include <quickdraw/region.h>
+#include <quickdraw/windowRaster.h>
 
 #include <iostream>
 
@@ -213,6 +214,7 @@ GDHandle Executor::C_NewGDevice(INTEGER ref_num, LONGINT mode)
 
 void Executor::gd_update_colors()
 {
+    WindowUpdateScope update;
     GDHandle gd = LM(TheGDevice);
 
     if(GD_TYPE(gd) != clutType)
@@ -233,6 +235,7 @@ void Executor::gd_update_colors()
     }
 
     vdriver->setColors(n, colors);
+    refreshWindowRasters();
 }
 /* it seems that `gd_ref_num' describes which device to initialize,
    and `mode' tells it what mode to start it in */
@@ -414,6 +417,8 @@ static void gd_update_all_ports(GDHandle gdh, GUEST<Ptr> oldBaseAddr, Rect oldGD
         qdGlobals().screenBits.baseAddr = PIXMAP_BASEADDR(gd_pixmap);
         qdGlobals().screenBits.rowBytes = PIXMAP_ROWBYTES(gd_pixmap) / PIXMAP_PIXEL_SIZE(gd_pixmap);
         qdGlobals().screenBits.bounds = PIXMAP_BOUNDS(gd_pixmap);
+        LM(ScrnBase) = qdGlobals().screenBits.baseAddr;
+        LM(ScreenRow) = qdGlobals().screenBits.rowBytes;
 
         // FIXME: this is not what the Mac does.
         // on MacOS, a lowmem global at 0xD66 contains a Handle to a system heap block
@@ -433,6 +438,9 @@ static void gd_update_all_ports(GDHandle gdh, GUEST<Ptr> oldBaseAddr, Rect oldGD
 
         for(GrafPtr gp : portList)
         {
+            if(PORT_BASEADDR(gp) != oldBaseAddr)
+                continue;
+
             Rect newBounds = PORT_BOUNDS(gp);
             newBounds.right = newBounds.left - screen.left + screen.right;
             newBounds.bottom = newBounds.top - screen.top + screen.bottom;
@@ -441,9 +449,7 @@ static void gd_update_all_ports(GDHandle gdh, GUEST<Ptr> oldBaseAddr, Rect oldGD
             if(CGrafPort_p(gp))
             {
                 PixMapHandle port_pixmap = CPORT_PIXMAP(gp);
-                if(PIXMAP_BASEADDR(port_pixmap) != oldBaseAddr)
-                    continue;
-
+                PIXMAP_BASEADDR(port_pixmap) = PIXMAP_BASEADDR(gd_pixmap);
                 pixmap_set_pixel_fields(*port_pixmap, PIXMAP_PIXEL_SIZE(gd_pixmap));
                 PIXMAP_SET_ROWBYTES(port_pixmap, PIXMAP_ROWBYTES(gd_pixmap));
                 
@@ -457,8 +463,7 @@ static void gd_update_all_ports(GDHandle gdh, GUEST<Ptr> oldBaseAddr, Rect oldGD
             }
             else
             {
-                if(PORT_BITS(gp).baseAddr != oldBaseAddr)
-                    continue;
+                PORT_BITS(gp).baseAddr = qdGlobals().screenBits.baseAddr;
                 BITMAP_SET_ROWBYTES(&PORT_BITS(gp),
                                       PIXMAP_ROWBYTES(gd_pixmap));
             }
@@ -500,6 +505,7 @@ void Executor::gd_vdriver_mode_changed()
 OSErr Executor::C_SetDepth(GDHandle gdh, INTEGER bpp, INTEGER which_flags,
                            INTEGER flags)
 {
+    WindowUpdateScope update;
     if(gdh != LM(MainDevice))
     {
         warning_unexpected("Setting the depth of a device not the screen; "
@@ -533,6 +539,7 @@ OSErr Executor::C_SetDepth(GDHandle gdh, INTEGER bpp, INTEGER which_flags,
     ShowCursor();
 
     gd_update_all_ports(gdh, oldBase, oldRect);
+    refreshWindowRasters();
 
     /* Redraw the screen if that's what changed. */
     if(gdh == LM(MainDevice))

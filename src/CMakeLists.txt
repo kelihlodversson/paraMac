@@ -244,6 +244,7 @@ set(qd_sources
     quickdraw/qPoint.cpp quickdraw/qPoly.cpp quickdraw/qRect.cpp
     quickdraw/qRegion.cpp quickdraw/qRegular.cpp quickdraw/qScale.cpp
     quickdraw/qStandard.cpp quickdraw/qStdArc.cpp quickdraw/qStdBits.cpp
+    quickdraw/windowRaster.cpp quickdraw/windowRaster.h
     quickdraw/qStdLine.cpp quickdraw/qStdOval.cpp quickdraw/qStdPic.cpp
     quickdraw/qStdPoly.cpp quickdraw/qStdRRect.cpp quickdraw/qStdRect.cpp
     quickdraw/qStdRgn.cpp quickdraw/qStdText.cpp quickdraw/qText.cpp
