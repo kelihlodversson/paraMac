@@ -279,7 +279,8 @@ set(wind_sources
     
     wind/windColor.cpp wind/windDisplay.cpp wind/windDocdef.cpp
     wind/windInit.cpp wind/windMisc.cpp wind/windMouse.cpp wind/windSize.cpp
-    wind/windUpdate.cpp wind/windRootless.cpp)
+    wind/windUpdate.cpp wind/windRootless.cpp
+    wind/windFrontend.cpp wind/windFrontend.h)
 source_group(Windows FILES ${wind_sources})
 
 set(ae_sources
@@ -366,6 +367,7 @@ set(vdriver_sources
         vdriver/autorefresh.h
         vdriver/refresh.h
         vdriver/vdriver.h
+        vdriver/windowfrontend.h
         vdriver/responsiveness.h
         vdriver/responsiveness.cpp
         vdriver/eventsink.cpp

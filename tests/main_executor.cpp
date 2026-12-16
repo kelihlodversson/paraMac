@@ -24,6 +24,7 @@ fs::path ExecutorTestTempDir;
 
 QDGlobals qd;
 #include <quickdraw/cquick.h>
+#include <quickdraw/image.h>
 #include <vdriver/vdriver.h>
 #include <ResourceMgr.h>
 
@@ -123,6 +124,7 @@ public:
         ROMlib_eventinit();
 
         ROMlib_color_init();
+        image_inits();
         InitGraf(&qd.thePort);
         InitFonts();
         InitWindows();

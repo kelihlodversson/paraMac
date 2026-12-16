@@ -15,6 +15,7 @@
 
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 
 #include <algorithm>
 
@@ -27,6 +28,7 @@ using namespace Executor;
 
 void Executor::C_MoveWindow(WindowPtr wp, INTEGER h, INTEGER v, Boolean front)
 {
+    WindowUpdateScope update;
     GrafPtr gp;
     RgnHandle movepart, updatepart, behindpart;
     Rect r;
@@ -277,6 +279,7 @@ LONGINT Executor::C_GrowWindow(WindowPtr w, Point startp, const Rect *rp)
 void Executor::C_SizeWindow(WindowPtr w, INTEGER width, INTEGER height,
                             Boolean flag)
 {
+    WindowUpdateScope update;
     if(width || height)
     {
         if(WINDOW_VISIBLE(w))

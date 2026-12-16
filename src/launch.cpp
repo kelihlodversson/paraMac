@@ -47,6 +47,7 @@
 #include <sane/float.h>
 #include <mman/mman.h>
 #include <vdriver/vdriver.h>
+#include <wind/windFrontend.h>
 #include <quickdraw/font.h>
 #include <base/emustubs.h>
 
@@ -366,6 +367,7 @@ static void launchchain(ConstStringPtr fName, INTEGER vRefNum, Boolean resetmemo
     EM_A7 = ptr_to_longint(LM(CurStackBase)) - 4096;
     EM_A5 = ptr_to_longint(LM(CurrentA5));
 
+    resetWindowFrontend();
     ROMlib_destroy_blocks(0, ~0, false);
 
     GetDateTime(&LM(Time));
@@ -503,6 +505,7 @@ static void reinitialize_things(void)
 
     LM(CurMap) = (*(resmaphand)LM(TopMapHndl))->resfn;
 
+    resetWindowFrontend();
     ROMlib_destroy_blocks(0, ~0, false);
 }
 
