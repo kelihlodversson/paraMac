@@ -22,6 +22,7 @@
 
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 #include <menu/menu.h>
 #include <res/resource.h>
 #include <error/system_error.h>
@@ -96,6 +97,7 @@ void Executor::ROMLib_InitGrayRgn()
 
 void Executor::C_InitWindows()
 {
+    resetWindowFrontend();
     PatHandle ph;
     PixPatHandle new_ph;
 
@@ -133,6 +135,7 @@ void Executor::C_InitWindows()
     ctl_color_init();
 
     LM(WWExist) = EXIST_YES;
+    resetWindowFrontend(true);
 
     {
         static bool issued_system_file_version_skew_warning_p = false;
@@ -271,6 +274,7 @@ ROMlib_new_window_common(WindowPeek w,
                          INTEGER proc_id, WindowPtr behind,
                          Boolean go_away_flag, LONGINT ref_con)
 {
+    WindowUpdateScope update;
     WindowPeek t_w;
     AuxWinHandle t_aux_w;
     GrafPtr save_port;
@@ -411,6 +415,7 @@ ROMlib_new_window_common(WindowPeek w,
     }
 
     SetPort(save_port);
+    windowFrontendCreated(w, proc_id);
 }
 
 WindowPtr Executor::C_NewWindow(void* window_storage, const Rect *bounds,
@@ -545,6 +550,7 @@ WindowPtr Executor::C_GetNewWindow(INTEGER wid, void* wst, WindowPtr behind)
 
 void Executor::C_CloseWindow(WindowPtr w)
 {
+    WindowUpdateScope update;
     WindowPeek wptmp;
     GrafPtr savgp;
 
@@ -575,6 +581,8 @@ void Executor::C_CloseWindow(WindowPtr w)
         if(wptmp)
             WINDOW_NEXT_WINDOW(wptmp) = WINDOW_NEXT_WINDOW(w);
     }
+
+    windowFrontendClosed(w);
 
     /* notify the palette manager this window has been deleted */
     pm_window_closed(w);

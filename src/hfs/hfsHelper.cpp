@@ -25,9 +25,6 @@
 // include the direct disk access stuff
 #else
 #include <unistd.h>
-#include <sys/socket.h>
-#include <net/route.h>
-#include <net/if.h>
 #if defined(MACOSX_)
 #include <sys/disk.h>
 #endif

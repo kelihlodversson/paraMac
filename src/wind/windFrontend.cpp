@@ -1,0 +1,297 @@
+#include <base/common.h>
+#include <MenuMgr.h>
+#include <wind/wind.h>
+#include <wind/windFrontend.h>
+#include <quickdraw/cquick.h>
+#include <quickdraw/region.h>
+#include <util/macstrings.h>
+#include <vdriver/dirtyrect.h>
+
+#include <algorithm>
+#include <exception>
+#include <optional>
+#include <unordered_map>
+
+namespace Executor
+{
+namespace
+{
+
+struct WindowIdentity
+{
+    WindowId id;
+    bool palette = false;
+};
+
+// The guest Window Manager and this publisher both run on the emulator thread.
+std::shared_ptr<WindowFrontend> frontend;
+std::shared_ptr<const WindowFrame> previousFrame;
+std::unordered_map<WindowPeek, WindowIdentity> identities;
+std::vector<WindowSurface> menus;
+std::optional<WindowSurface> dragOutline;
+DirtyRects screenDamage;
+WindowId nextId = 1;
+WindowId menuBarId = 0;
+unsigned updateDepth = 0;
+bool windowManagerReady = false;
+
+bool nonempty(WindowRect rect)
+{
+    return rect.left < rect.right && rect.top < rect.bottom;
+}
+
+WindowRect windowRect(const Rect& rect)
+{
+    return {rect.top, rect.left, rect.bottom, rect.right};
+}
+
+WindowRegion copyRegion(RgnHandle region)
+{
+    if(!region || !*region)
+        return {};
+    const WindowRect bounds = windowRect(RGN_BBOX(region));
+    if(!nonempty(bounds))
+        return {};
+    if(RGN_SMALL_P(region))
+        return {bounds};
+
+    WindowRegion result;
+    const auto append = [&](int left, int top, int right, int bottom) {
+        WindowRect rect{top, left, bottom, right};
+        if(nonempty(rect))
+            result.push_back(rect);
+    };
+    const auto* data = RGN_DATA(region);
+    if(RGN_SPECIAL_P(region))
+    {
+        // Special blitter regions store complete rows of native x pairs.
+        auto* row = data;
+        const auto* end = data + (RGN_SIZE(region) - RGN_SMALL_SIZE) / sizeof(*data);
+        while(row != end && CW_RAW(*row) != RGN_STOP)
+        {
+            const auto* first = row + 1;
+            const auto* separator = std::find(first, end, RGN_STOP);
+            if(separator == end || separator + 1 == end)
+                break;
+            const int top = CW_RAW(*row);
+            row = separator + 1;
+            const int bottom = std::min<int>(CW_RAW(*row), bounds.bottom);
+            for(auto* pair = first; separator - pair >= 2; pair += 2)
+                append(pair[0], top, pair[1], bottom);
+        }
+    }
+    else
+    {
+        const auto* coordinates = reinterpret_cast<const GUEST<int16_t>*>(data);
+        forEachRect(coordinates, append);
+    }
+    return result;
+}
+
+WindowSurface rectangularSurface(WindowId id, WindowRole role, WindowRect bounds)
+{
+    return {id, role, true, false, {}, bounds, {bounds}, {bounds}, {}};
+}
+
+WindowSurface snapshotWindow(WindowPeek window)
+{
+    auto [it, inserted] = identities.try_emplace(window, WindowIdentity{nextId});
+    if(inserted)
+        ++nextId;
+    const WindowIdentity identity = it->second;
+
+    WindowRole role = WindowRole::application;
+    if(WINDOW_KIND(window) == dialogKind)
+        role = WindowRole::dialog;
+    else if(identity.palette)
+        role = WindowRole::palette;
+
+    WindowRect bounds = windowRect(PORT_RECT(window));
+    const int left = PORT_BOUNDS(window).left;
+    const int top = PORT_BOUNDS(window).top;
+    bounds.left -= left;
+    bounds.right -= left;
+    bounds.top -= top;
+    bounds.bottom -= top;
+
+    const bool visible = WINDOW_VISIBLE(window);
+    return {identity.id, role, visible, visible && WINDOW_HILITED(window),
+            toUnicode(PascalStringView(*WINDOW_TITLE(window))), bounds,
+            copyRegion(WINDOW_STRUCT_REGION(window)), copyRegion(WINDOW_CONT_REGION(window)),
+            copyRegion(WINDOW_UPDATE_REGION(window))};
+}
+
+void disconnect() noexcept
+{
+    frontend.reset();
+    previousFrame.reset();
+    screenDamage.clear();
+}
+
+void publish() noexcept
+{
+    if(updateDepth || !frontend)
+        return;
+    try
+    {
+        auto frame = std::make_shared<WindowFrame>();
+        if(windowManagerReady)
+        {
+            if(dragOutline)
+                frame->surfaces.push_back(*dragOutline);
+            frame->surfaces.insert(frame->surfaces.end(), menus.rbegin(), menus.rend());
+            const auto bar = WindowRect{0, 0, LM(MBarHeight), qdGlobals().screenBits.bounds.right};
+            if(nonempty(bar))
+            {
+                if(!menuBarId)
+                    menuBarId = nextId++;
+                frame->surfaces.push_back(rectangularSurface(menuBarId, WindowRole::menuBar, bar));
+            }
+            for(WindowPeek w = LM(WindowList); w; w = WINDOW_NEXT_WINDOW(w))
+                frame->surfaces.push_back(snapshotWindow(w));
+        }
+
+        const auto changed = screenDamage.getAndClear();
+        for(const auto& surface : frame->surfaces)
+        {
+            if(!surface.visible)
+                continue;
+            WindowRegion damage;
+            for(auto rect : surface.structure)
+                for(auto dirty : changed)
+                {
+                    WindowRect clipped{std::max(rect.top, dirty.top), std::max(rect.left, dirty.left),
+                                       std::min(rect.bottom, dirty.bottom), std::min(rect.right, dirty.right)};
+                    if(nonempty(clipped))
+                        damage.push_back(clipped);
+                }
+            if(!damage.empty())
+                frame->damage.push_back({surface.id, std::move(damage)});
+        }
+
+        if(frame->damage.empty() && previousFrame && frame->surfaces == previousFrame->surfaces)
+            return;
+        if(frontend->present(frame))
+            previousFrame = std::move(frame);
+        else
+            disconnect();
+    }
+    catch(...)
+    {
+        // Allocation or frontend failure must not change the result of a trap.
+        disconnect();
+    }
+}
+
+}
+
+void setWindowFrontend(std::shared_ptr<WindowFrontend> observer)
+{
+    disconnect();
+    frontend = std::move(observer);
+    if(windowManagerReady)
+        publish();
+}
+
+WindowUpdateScope::WindowUpdateScope() noexcept
+    : observing_(bool(frontend))
+{
+    if(observing_)
+        ++updateDepth;
+}
+
+WindowUpdateScope::~WindowUpdateScope()
+{
+    if(!observing_)
+        return;
+    --updateDepth;
+    if(!windowManagerReady || !std::uncaught_exceptions())
+        publish();
+}
+
+void resetWindowFrontend(bool ready) noexcept
+{
+    identities.clear();
+    menus.clear();
+    dragOutline.reset();
+    screenDamage.clear();
+    menuBarId = 0;
+    windowManagerReady = ready;
+    publish();
+}
+
+void windowFrontendCreated(WindowPeek window, INTEGER procId) noexcept
+{
+    if(!frontend)
+        return;
+    try
+    {
+        // The classic floating window variants use WDEF 124.
+        identities.insert_or_assign(window, WindowIdentity{nextId++, (procId >> 4) == 124});
+    }
+    catch(...)
+    {
+        disconnect();
+    }
+}
+
+void windowFrontendClosed(WindowPtr window) noexcept
+{
+    identities.erase((WindowPeek)window);
+}
+
+void windowFrontendDamage(WindowRect rect) noexcept
+{
+    if(!frontend || !windowManagerReady)
+        return;
+    screenDamage.add(rect.top, rect.left, rect.bottom, rect.right);
+    publish();
+}
+
+void windowFrontendOpenMenu(Rect bounds) noexcept
+{
+    if(!frontend || !windowManagerReady)
+        return;
+    try
+    {
+        menus.push_back(rectangularSurface(nextId++, WindowRole::menu, windowRect(bounds)));
+        publish();
+    }
+    catch(...)
+    {
+        disconnect();
+    }
+}
+
+void windowFrontendCloseMenu() noexcept
+{
+    if(!menus.empty())
+        menus.pop_back();
+    publish();
+}
+
+void windowFrontendDragOutline(RgnHandle outline) noexcept
+{
+    if(!frontend || !windowManagerReady)
+        return;
+    try
+    {
+        if(outline)
+        {
+            if(!dragOutline)
+                dragOutline = WindowSurface{nextId++, WindowRole::dragOutline};
+            dragOutline->contentBounds = windowRect(RGN_BBOX(outline));
+            dragOutline->structure = copyRegion(outline);
+            dragOutline->content = dragOutline->structure;
+        }
+        else
+            dragOutline.reset();
+        publish();
+    }
+    catch(...)
+    {
+        disconnect();
+    }
+}
+
+}

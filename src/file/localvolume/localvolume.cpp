@@ -12,7 +12,9 @@
 #include "appledouble.h"
 #include "macbinary.h"
 
+#if PARAMAC_ENABLE_LMDB
 #include "lmdbcnidmapper.h"
+#endif
 #include "simplecnidmapper.h"
 #include "itemcache.h"
 #include "stats.h"
@@ -26,7 +28,9 @@
 
 #include <rsys/paths.h>
 
-#ifdef _WIN32
+#if PARAMAC_PTOS
+#include <mint/osbind.h>
+#elif defined(_WIN32)
 #define NOMINMAX 1
 #include <windows.h>
 #endif
@@ -64,6 +68,7 @@ void ExtensionItemFactory::createFile(const fs::path& newPath)
 static std::unique_ptr<CNIDMapper> createCNIDMapper(const fs::path& root,
                                                     const mac_string& volumeName)
 {
+#if PARAMAC_ENABLE_LMDB
     try
     {
         return std::make_unique<LMDBCNIDMapper>(root, volumeName);
@@ -84,9 +89,12 @@ static std::unique_ptr<CNIDMapper> createCNIDMapper(const fs::path& root,
                      "********************************************************************\n"
                      "\n",
                      root.string().c_str(), database.string().c_str(), e.what());
-
-        return std::make_unique<SimpleCNIDMapper>(volumeName);
     }
+#else
+    std::fprintf(stderr, "Using session-only file IDs for LocalVolume '%s' (LMDB disabled)\n",
+                 root.string().c_str());
+#endif
+    return std::make_unique<SimpleCNIDMapper>(volumeName);
 }
 
 struct LocalVolume::FCBExtension
@@ -506,7 +514,7 @@ void LocalVolume::getInfoCommon(CInfoPBPtr pb, InfoKind infoKind)
         {
             pb->dirInfo.ioDrNmFls = dirItem->countVisible();
         }
-        catch(const boost::filesystem::filesystem_error& exc)
+        catch(const fs::filesystem_error& exc)
         {
             // Counting could not read the directory. The scan failure is logged
             // and ignored: a guest enumerating the parent cannot tell it from
@@ -1005,7 +1013,7 @@ void LocalVolume::PBOffLine(ParmBlkPtr pb)
 
 std::optional<FSSpec> LocalVolume::nativePathToFSSpec(const fs::path& inPath)
 {
-    boost::system::error_code ec;
+    std::error_code ec;
 
     if(!fs::exists(inPath))
         return std::nullopt;
@@ -1013,6 +1021,14 @@ std::optional<FSSpec> LocalVolume::nativePathToFSSpec(const fs::path& inPath)
     auto path = fs::canonical(inPath, ec);
     if(ec)
         return {};
+#if PARAMAC_PTOS
+    auto spelling = path.generic_string();
+    if(path.has_root_name() && spelling[0] >= 'a' && spelling[0] <= 'z')
+    {
+        spelling[0] -= 'a' - 'A';
+        path = spelling;
+    }
+#endif
 
     ItemPtr item;
     try
@@ -1109,12 +1125,26 @@ static void MountLocalVolume(fs::path root)
 
 void Executor::MountLocalVolumes()
 {
-#ifdef _WIN32
+#if PARAMAC_PTOS
+    const auto drives = static_cast<std::uint32_t>(Drvmap());
+    const int current = Dgetdrv();
+    auto mount = [](int drive) {
+        std::error_code ec;
+        fs::path root = std::string(1, 'A' + drive) + ":/";
+        if(fs::is_directory(root, ec))
+            MountLocalVolume(root);
+    };
+    if(current >= 0 && current < 26)
+        mount(current);
+    for(int drive = 0; drive < 26; ++drive)
+        if(drive != current && (drives & (1u << drive)))
+            mount(drive);
+#elif defined(_WIN32)
     uint32_t drives = ::GetLogicalDrives();
     for(int i = 0; i < 26; i++)
         if(drives & (1 << i))
         {
-            boost::system::error_code ec;
+            std::error_code ec;
             fs::path path = fs::canonical(std::string(1, 'A' + i) + ":/", ec);
             if(!ec)
                 MountLocalVolume(path);

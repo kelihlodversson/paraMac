@@ -9,6 +9,10 @@
 #include <hfs/hfs.h>
 #include <file/file.h>
 #include <hfs/hfs_plus.h>
+#include <rsys/unixio.h>
+#if PARAMAC_PTOS
+#include <mint/mintbind.h>
+#endif
 
 
 using namespace Executor;
@@ -157,7 +161,9 @@ static OSErr readvolumeinfo(HVCB *vcbp) /* call once during mounting */
 
 void Executor::vcbsync(HVCB *vcbp)
 {
-#ifndef _WIN32
+#if PARAMAC_PTOS
+    Fsync(((VCBExtra *)vcbp)->u.hfs.fd);
+#elif !defined(_WIN32)
     fsync(((VCBExtra *)vcbp)->u.hfs.fd);
 #endif
 }

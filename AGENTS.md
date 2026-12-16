@@ -15,12 +15,12 @@ Two setups are supported, and the build/test commands differ slightly.
 
 - **Nix dev shell (flake + direnv).** The repo ships `flake.nix`. If a dev shell
   is available, use it: run commands as `direnv exec . <command>` (or from inside
-  `nix develop`). It provides CMake, a C++20 compiler, Qt 6, Boost, bison, perl,
+  `nix develop`). It provides CMake, a C++20 compiler, Qt 6, bison, perl,
   ruby, ninja, and the optional front-end libraries. Prefer it unless told
   otherwise.
 - **Plain environment.** A normal C/C++ toolchain plus CMake is enough. Do not
   install Nix just to work on Executor. You need CMake ≥ 3.12, a C++20 compiler,
-  Qt 6, Boost, bison, perl and ruby. SDL2/SDL, Wayland (waylandpp) and X11 are
+  Qt 6, bison, perl and ruby. SDL2/SDL, Wayland (waylandpp) and X11 are
   optional, for the extra front-ends; readline is optional, for the cxmon
   debugger.
 
@@ -38,11 +38,11 @@ separate build directory:
 
 ```
 # plain environment
-cmake -B build
+cmake -B build -DPARAMAC_HOST_DEVELOPMENT=ON
 cmake --build build -j8
 
 # Nix dev shell
-direnv exec . cmake -B build
+direnv exec . cmake -B build -DPARAMAC_HOST_DEVELOPMENT=ON
 direnv exec . cmake --build build -j8
 ```
 
@@ -78,12 +78,15 @@ mixing guest and host types is a compile error) do **not** need Retro68.
 
 ### Build options
 
+The default configuration targets pTOS x32. See `docs/ptos-m1.md` for the
+separate host-tools build and cross-build prerequisites. Use
+`PARAMAC_HOST_DEVELOPMENT=ON` for native host checks.
+
 - `-DFRONT_ENDS="qt x sdl sdl2 wayland"` — which front-ends to build. The first
   one built is renamed to plain `executor` (on macOS it is named
   `Executor 2000`); the others are `executor-<name>`, e.g. `executor-wayland`.
-  `-DFRONT_ENDS=headless` builds only the headless front-end.
+  Headless is the default in the host development configuration.
 - `-DTWENTYFOUR=YES` — 24-bit addressing (≈4 MB RAM, no PPC support).
-- `-DNO_STATIC_BOOST=ON` — force dynamic Boost linkage.
 
 ## Running
 
@@ -194,10 +197,8 @@ witness (always `nullptr`): two conventions can share one signature
   image.
 - **Guest/host mixing** is the most common source of byte-order bugs. A
   `GuestWrapper` type error means you are mixing forbidden types.
-- **cxmon is GPL v2+**, so a binary built with it is effectively GPL-licensed.
-  There is currently **no configure-time option** to exclude it —
-  `add_subdirectory(cxmon)` is unconditional — so a non-copyleft build requires
-  editing the build.
+- **cxmon is GPL v2+** and is excluded by default. Enable it with
+  `-DPARAMAC_ENABLE_CXMON=ON` to build the interactive debugger and disassembler.
 - **24-bit addressing** (`-DTWENTYFOUR=YES`) is off by default and changes memory
   assumptions; consult `src/mman/` before writing code that assumes either mode.
 - **Submodules are required.** CMake aborts if `syn68k/` is missing.

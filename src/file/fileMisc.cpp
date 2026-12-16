@@ -170,6 +170,10 @@ Executor::expandPath(std::string name)
                 name = home + name.substr(1);
                 break;
             }
+#if PARAMAC_PTOS
+            if(name.size() > 1 && name[1] == '/')
+                name.erase(0, 1);
+#endif
         }
         break;
     }
@@ -237,6 +241,9 @@ is_unix_path(const char *pathname)
 #if defined(_WIN32)
     if(pathname[0] && pathname[1] == ':' && (pathname[2] == '/' || pathname[2] == '\\'))
         pathname += 3;
+#elif PARAMAC_PTOS
+    if(fs::path(pathname).has_root_name())
+        return true;
 #endif
     retval = strchr(pathname, ':') == 0;
     return retval;
@@ -328,7 +335,7 @@ static void ForEachPath(std::string_view macVolumes, F f)
 {
     std::string::size_type p = 0, q;
     
-    while((q = macVolumes.find_first_of(":;",  p)) != std::string::npos)
+    while((q = macVolumes.find_first_of(PARAMAC_PTOS ? ";" : ":;", p)) != std::string::npos)
     {
         if(auto s = macVolumes.substr(p, q-p); !s.empty())
             f(s);
@@ -399,21 +406,22 @@ void Executor::InitSystemFolder(std::string systemFolder)
 
 void Executor::InitPaths()
 {
-    auto initpath = [](const char *varname, const char *defval) {
+    auto initpath = [](const char *varname, const std::string& defval) {
         if(auto v = getenv(varname))
             return expandPath(v);
         else
             return expandPath(defval);
     };
 
-    ROMlib_ConfigurationFolder = initpath("Configuration", "~/.executor/Configuration");
-    ROMlib_SystemFolder = initpath("SystemFolder", "~/.executor/System Folder");
-    ROMlib_DirectoryMap = initpath("ExecutorDirectoryMap", "~/.executor/cnidmap1");
-    ROMlib_MacVolumes = initpath("MacVolumes", "~/.executor/images");
+    const std::string appDirectory = PARAMAC_PTOS ? "~/PARAMAC/" : "~/.executor/";
+    ROMlib_ConfigurationFolder = initpath("Configuration", appDirectory + "Configuration");
+    ROMlib_SystemFolder = initpath("SystemFolder", appDirectory + "System Folder");
+    ROMlib_DirectoryMap = initpath("ExecutorDirectoryMap", appDirectory + "cnidmap1");
+    ROMlib_MacVolumes = initpath("MacVolumes", appDirectory + "images");
     ROMlib_ScreenDumpFile = initpath("ScreenDumpFile", "/tmp/excscrn*.tif");
-    ROMlib_OffsetFile = initpath("OffsetFile", "~/.executor/offset_file");
-    ROMlib_PrintersIni = initpath("PrintersIni", "~/.executor/printers.ini");
-    ROMlib_PrintDef = initpath("PrintDef", "~/.executor/printdef.ini");
+    ROMlib_OffsetFile = initpath("OffsetFile", appDirectory + "offset_file");
+    ROMlib_PrintersIni = initpath("PrintersIni", appDirectory + "printers.ini");
+    ROMlib_PrintDef = initpath("PrintDef", appDirectory + "printdef.ini");
 
 #if !defined(LITTLEENDIAN)
     ROMlib_DirectoryMap += "-be";
@@ -425,7 +433,7 @@ void Executor::InitPaths()
     fs::path systemFolder = ROMlib_SystemFolder;
 
     auto copyfile = [&](fs::path dest, auto from) {
-        fs::ofstream out(dest, std::ios::binary);
+        std::ofstream out(dest, std::ios::binary);
         std::ostreambuf_iterator<char> begin_dest(out);
         std::copy(from.begin(), from.end(), begin_dest);
     };
@@ -443,9 +451,11 @@ void Executor::InitPaths()
     fs::create_directories(systemFolder);
     fs::create_directories(systemFolder / "Preferences");
     ensureFile(systemFolder / "System");
-    ensureFile(systemFolder / "Browser");
     ensureFile(systemFolder / "Printer");
+#if !PARAMAC_PTOS
+    ensureFile(systemFolder / "Browser");
     ensureFile(systemFolder / "godata.sav");
+#endif
     ensureFile(ROMlib_PrintDef);
     ensureFile(ROMlib_PrintersIni);
     fs::create_directories(ROMlib_ConfigurationFolder);

@@ -119,7 +119,7 @@ static void getcurname(fltype *);
 static void flfinit(fltype *);
 static void flinsert(fltype *, StringPtr, INTEGER);
 static int typeinarray(GUEST<OSType>, INTEGER, GUEST<SFTypeList>);
-static LONGINT stdfcmp(const void *, const void *);
+static int stdfcmp(const void *, const void *);
 static void flfill(fltype *);
 static void realcd(DialogPeek, LONGINT);
 static LONGINT getparent(LONGINT);
@@ -652,7 +652,7 @@ static int typeinarray(GUEST<OSType> ft, INTEGER numt, GUEST<SFTypeList> tl)
 
 /* ip1 and ip2 would really be "void *" in ANSI C */
 
-static LONGINT stdfcmp(const void *ip1, const void *ip2)
+static int stdfcmp(const void *ip1, const void *ip2)
 {
     fltype::flinfostr *fp1 = (fltype::flinfostr *)ip1;
     fltype::flinfostr *fp2 = (fltype::flinfostr *)ip2;

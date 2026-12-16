@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !PARAMAC_PTOS
 #include <signal.h>
 #include <unistd.h>
 #endif
@@ -13,7 +13,7 @@ using namespace Executor;
 
 namespace
 {
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !PARAMAC_PTOS
 
     char *appendStr(char *p, const char *s)
     {
@@ -135,7 +135,7 @@ namespace
 
 void Executor::installFaultHandler()
 {
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !PARAMAC_PTOS
     // Use an alternate stack so that a fault caused by a wild stack pointer can
     // still be reported.
     static char altStack[4 * 64 * 1024];

@@ -37,6 +37,7 @@
 #include <EventMgr.h>
 #include <ToolboxEvent.h>
 #include <rsys/adb.h>
+#include <rsys/paths.h>
 
 #include <quickdraw/cquick.h>
 #include <prefs/prefs.h>
@@ -54,12 +55,6 @@
 #include "x_keysym.h"
 
 #include <atomic>
-
-namespace Executor {
-        // FIXME: not including rsys/paths.h because that pulls in boost/filesystem, which CMake doesn't know about yet
-        // (the dependencies are the wrong way aroudn anyway)
-    extern std::string ROMlib_appname;
-}
 
 using namespace Executor;
 

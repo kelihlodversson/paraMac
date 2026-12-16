@@ -1,4 +1,5 @@
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 #include <vdriver/vdriver.h>
 #include <MenuMgr.h>
 
@@ -50,12 +51,13 @@ void Executor::ROMlib_rootless_openmenu(Rect r)
 #ifdef LOG_ROOTLESS
     std::cout << "ROMlib_rootless_openmenu\n";
 #endif
+    r.left   = r.left   - 1;
+    r.top    = r.top    - 1;
+    r.right  = r.right  + 2;
+    r.bottom = r.bottom + 2;
+    windowFrontendOpenMenu(r);
     if(vdriver->isRootless())
     {
-        r.left   = r.left   - 1;
-        r.top    = r.top    - 1;
-        r.right  = r.right  + 2;
-        r.bottom = r.bottom + 2;
         rootlessMenus.push_back(r);
         ROMlib_rootless_update();
     }
@@ -65,6 +67,7 @@ void Executor::ROMlib_rootless_closemenu()
 #ifdef LOG_ROOTLESS
     std::cout << "ROMlib_rootless_closemenu\n";
 #endif
+    windowFrontendCloseMenu();
     if(vdriver->isRootless())
     {
         if(rootlessMenus.empty())

@@ -443,7 +443,7 @@ init_tail(alias_tail_t *tailp, Str32 zoneName, Str31 serverName,
     {
         int name_len;
 
-        name_len = std::min(GetHandleSize(h), 31);
+        name_len = std::min<Size>(GetHandleSize(h), 31);
         memcpy(tailp->network_identity_owner_name, *h, name_len);
     }
     tailp->weird_info[0] = 0x00A8;
@@ -613,7 +613,7 @@ OSErr Executor::C_NewAliasMinimal(FSSpecPtr fsp, GUEST<AliasHandle> *ahp)
             {
                 int len;
 
-                len = std::min(GetHandleSize(h), 32);
+                len = std::min<Size>(GetHandleSize(h), 32);
                 memcpy(serverName, *h, len);
             }
             init_tail(&tail, (StringPtr) "\1*", serverName, volName);

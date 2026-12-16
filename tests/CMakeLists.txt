@@ -41,6 +41,7 @@ set(NATIVE_TEST_SOURCES
         sane.cpp
         localvolume_macbinary.cpp
         responsiveness.cpp
+        windowfrontend.cpp
         # ItemCache CNID policy, using the in-memory backend and public APIs.
         localvolume_itemcache.cpp
         # FileManager-vs-host sequences against the mounted-'/' LocalVolume.

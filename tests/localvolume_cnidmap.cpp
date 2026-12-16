@@ -3,10 +3,14 @@
 // (for LMDB) persistence and the transaction seam. Policy belongs to ItemCache
 // and is tested in `localvolume_itemcache.cpp`.
 
+#include "test_filename.h"
+
 #include "gtest/gtest.h"
 
 #include <file/localvolume/cnidmapper.h>
+#if PARAMAC_ENABLE_LMDB
 #include <file/localvolume/lmdbcnidmapper.h>
+#endif
 #include <file/localvolume/simplecnidmapper.h>
 #include <rsys/filesystem.h>
 
@@ -105,6 +109,7 @@ void exerciseBackend(CNIDMapper& backend)
     EXPECT_FALSE(backend.get(a).has_value());
 }
 
+#if PARAMAC_ENABLE_LMDB
 class LMDBFixture : public ::testing::Test
 {
 protected:
@@ -112,16 +117,17 @@ protected:
 
     void SetUp() override
     {
-        root_ = ExecutorTestTempDir / fs::unique_path("cnidmap-%%%%-%%%%");
+        root_ = ExecutorTestTempDir / Executor::Test::randomTestName("cnidmap-");
         fs::create_directory(root_);
     }
 
     void TearDown() override
     {
-        boost::system::error_code ec;
+        std::error_code ec;
         fs::remove_all(root_, ec);
     }
 };
+#endif
 }
 
 TEST(CNIDMapperContract, Simple)
@@ -130,6 +136,7 @@ TEST(CNIDMapperContract, Simple)
     exerciseBackend(backend);
 }
 
+#if PARAMAC_ENABLE_LMDB
 TEST_F(LMDBFixture, Contract)
 {
     LMDBCNIDMapper backend(root_, makeName("contract"));
@@ -201,3 +208,5 @@ TEST_F(LMDBFixture, TransactionRollsBackOnException)
     EXPECT_FALSE(backend.getChild(2, "a").has_value());
     EXPECT_TRUE(backend.getChildren(2).empty());
 }
+
+#endif

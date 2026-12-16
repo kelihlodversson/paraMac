@@ -35,6 +35,7 @@
 #include <rsys/device.h>
 #include <base/cpu.h>
 #include <base/traps.impl.h>
+#include <utility>
 
 #if defined(_WIN32)
 #include "win_serial.h"
@@ -42,7 +43,7 @@
 #include <rsys/unixio.h>
 #endif
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !PARAMAC_PTOS
 #include <termios.h>
 #endif
 
@@ -93,6 +94,7 @@ using namespace Executor;
 #define SER_STOP (0)
 
 
+#if !PARAMAC_PTOS
 static OSErr C_ROMlib_serialopen(ParmBlkPtr pbp, DCtlPtr dcp);
 REGISTER_FUNCTION_PTR(ROMlib_serialopen, D0(A0,A1));
 static OSErr C_ROMlib_serialprime(ParmBlkPtr pbp, DCtlPtr dcp);
@@ -103,6 +105,7 @@ static OSErr C_ROMlib_serialstatus(ParmBlkPtr pbp, DCtlPtr dcp);
 REGISTER_FUNCTION_PTR(ROMlib_serialstatus, D0(A0,A1));
 static OSErr C_ROMlib_serialclose(ParmBlkPtr pbp, DCtlPtr dcp);
 REGISTER_FUNCTION_PTR(ROMlib_serialclose, D0(A0,A1));
+#endif
 
 OSErr Executor::RAMSDOpen(SPortSel port) /* IMII-249 */
 {
@@ -193,6 +196,7 @@ OSErr Executor::SerStatus(INTEGER rn, SerStaRec *serstap) /* IMII-253 */
     return err;
 }
 
+#if !PARAMAC_PTOS
 #define OPENBIT (1 << 0)
 
 #if !defined(_WIN32)
@@ -297,71 +301,50 @@ typedef void (*compfuncp)(void);
 
 
 #define SERIALDEBUG
+#endif
 
 
 int ROMlib_lasterrnomapped;
 
-#define MAX_ERRNO 50
-
-#define install_errno(uerr, merr)         \
-    do                                    \
-    {                                     \
-        gui_assert(uerr < std::size(xtable)); \
-        xtable[uerr] = merr;              \
-    } while(false);
-
 OSErr Executor::ROMlib_maperrno() /* INTERNAL */
 {
-    OSErr retval;
-    static OSErr xtable[MAX_ERRNO + 1];
-    static char been_here = false;
-    int errno_save;
-
-    if(!been_here)
-    {
-        int i;
-
-        for(i = 0; i < (int)std::size(xtable); ++i)
-            xtable[i] = fsDSIntErr;
-
-        install_errno(0, noErr);
-        install_errno(EPERM, permErr);
-        install_errno(ENOENT, fnfErr);
-        install_errno(EIO, ioErr);
-        install_errno(ENXIO, paramErr);
-        install_errno(EBADF, fnOpnErr);
-        install_errno(EAGAIN, fLckdErr);
-        install_errno(ENOMEM, memFullErr);
-        install_errno(EACCES, permErr);
-        install_errno(EFAULT, paramErr);
-        install_errno(EBUSY, fBsyErr);
-        install_errno(EEXIST, dupFNErr);
-        install_errno(EXDEV, fsRnErr);
-        install_errno(ENODEV, nsvErr);
-        install_errno(ENOTDIR, dirNFErr);
-        install_errno(EINVAL, paramErr);
-        install_errno(ENFILE, tmfoErr);
-        install_errno(EMFILE, tmfoErr);
-        install_errno(EFBIG, dskFulErr);
-        install_errno(ENOSPC, dskFulErr);
-        install_errno(ESPIPE, posErr);
-        install_errno(EROFS, wPrErr);
-        install_errno(EMLINK, dirFulErr);
+    static constexpr std::pair<int, OSErr> mappings[] = {
+        {0, noErr},
+        {EPERM, permErr},
+        {ENOENT, fnfErr},
+        {EIO, ioErr},
+        {ENXIO, paramErr},
+        {EBADF, fnOpnErr},
+        {EAGAIN, fLckdErr},
+        {ENOMEM, memFullErr},
+        {EACCES, permErr},
+        {EFAULT, paramErr},
+        {EBUSY, fBsyErr},
+        {EEXIST, dupFNErr},
+        {EXDEV, fsRnErr},
+        {ENODEV, nsvErr},
+        {ENOTDIR, dirNFErr},
+        {EINVAL, paramErr},
+        {ENFILE, tmfoErr},
+        {EMFILE, tmfoErr},
+        {EFBIG, dskFulErr},
+        {ENOSPC, dskFulErr},
+        {ESPIPE, posErr},
+        {EROFS, wPrErr},
+        {EMLINK, dirFulErr},
 #if !defined(_WIN32)
-        install_errno(ETXTBSY, fBsyErr);
-        install_errno(EWOULDBLOCK, permErr);
+        {ETXTBSY, fBsyErr},
+        {EWOULDBLOCK, permErr},
 #endif
+    };
 
-        been_here = true;
-    }
-
-    errno_save = errno;
+    const int errno_save = errno;
     ROMlib_lasterrnomapped = errno_save;
 
-    if(errno_save < 0 || errno_save >= (int)std::size(xtable))
-        retval = fsDSIntErr;
-    else
-        retval = xtable[errno_save];
+    OSErr retval = fsDSIntErr;
+    for(auto [hostErr, guestErr] : mappings)
+        if(hostErr == errno_save)
+            retval = guestErr;
 
     if(retval == fsDSIntErr)
         warning_unexpected("fsDSIntErr errno = %d", errno_save);
@@ -374,6 +357,7 @@ OSErr Executor::ROMlib_maperrno() /* INTERNAL */
 }
 
 
+#if !PARAMAC_PTOS
 static OSErr C_ROMlib_serialopen(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
 {
     OSErr err;
@@ -1126,3 +1110,9 @@ void Executor::InitSerialDriver()
             &ROMlib_serialstatus, &ROMlib_serialclose, (StringPtr) "\05.BOut", -9,
         });
 }
+#else
+void Executor::InitSerialDriver()
+{
+    // The headless target has no host serial device mapping.
+}
+#endif

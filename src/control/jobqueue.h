@@ -1,6 +1,6 @@
 #pragma once
 
-#include <boost/json.hpp>
+#include <control/json.h>
 
 #include <atomic>
 #include <chrono>
@@ -26,12 +26,12 @@ public:
     virtual std::chrono::milliseconds delay() const = 0;
 
     /* Runs the next step and returns true when the job is finished. */
-    virtual bool run(boost::json::object &result) = 0;
+    virtual bool run(Json &result) = 0;
 
     std::atomic<bool> cancelled{false};
 };
 
-using JobDone = std::function<void(boost::json::object)>;
+using JobDone = std::function<void(Json)>;
 
 /* Orders input jobs and spaces their steps in time.  Jobs, and the guest state
  * they touch, live on the emulator thread; a helper thread only wakes the

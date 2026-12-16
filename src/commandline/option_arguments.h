@@ -11,7 +11,8 @@ struct MemorySize
     friend std::istream& operator>>(std::istream& in, MemorySize& out)
     {
         double tmp;
-        in >> tmp;
+        if(!(in >> tmp))
+            return in;
         if (!in.eof())
         {
             char c;
@@ -37,9 +38,6 @@ struct MemorySize
 
         return in;
     }
-
-    template<typename T>
-    operator T() { return static_cast<T>(size); }
 };
 
 struct Ratio
@@ -48,12 +46,10 @@ struct Ratio
 
     friend std::istream& operator>>(std::istream& in, Ratio& out)
     {
-        in >> out.numer;
-        if (in.eof())
+        if(!(in >> out.numer) || in.eof())
             return in;
         char c;
-        in >> c;
-        if (in.eof() || c != '/')
+        if (!(in >> c) || c != '/')
         {
             in.unget();
             return in;
@@ -70,12 +66,13 @@ struct Size2D
 
     friend std::istream& operator>>(std::istream& in, Size2D& out)
     {
-        in >> out.width;
+        if(!(in >> out.width))
+            return in;
         char c;
-        in >> c;
-        if (in.eof() || c != 'x')
+        if(!(in >> c) || c != 'x')
             in.setstate(std::ios::failbit);
-        in >> out.height;
+        else
+            in >> out.height;
         return in;
     }
 };
@@ -87,21 +84,17 @@ struct VersionNumber
     friend std::istream& operator>>(std::istream& in, VersionNumber& out)
     {
         out = {};
-        in >> out.major;
-        if (in.eof())
+        if(!(in >> out.major) || in.eof())
             return in;
         char c;
-        in >> c;
-        if (in.eof() || c != '.')
+        if (!(in >> c) || c != '.')
         {
             in.unget();
             return in;
         }
-        in >> out.minor;
-        if (in.eof())
+        if(!(in >> out.minor) || in.eof())
             return in;
-        in >> c;
-        if (in.eof() || c != '.')
+        if (!(in >> c) || c != '.')
         {
             in.unget();
             return in;

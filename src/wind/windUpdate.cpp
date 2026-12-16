@@ -9,11 +9,13 @@
 
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 
 using namespace Executor;
 
 void Executor::C_InvalRect(const Rect *r)
 {
+    WindowUpdateScope update;
     if(qdGlobals().thePort)
     {
         RgnHandle rh;
@@ -32,6 +34,7 @@ void Executor::C_InvalRect(const Rect *r)
 
 void Executor::C_InvalRgn(RgnHandle r)
 {
+    WindowUpdateScope update;
     GrafPtr current_port;
     RgnHandle update_rgn;
     int top, left;
@@ -50,6 +53,7 @@ void Executor::C_InvalRgn(RgnHandle r)
 
 void Executor::C_ValidRect(const Rect *r)
 {
+    WindowUpdateScope update;
     RgnHandle rh;
 
     rh = NewRgn();
@@ -63,6 +67,7 @@ void Executor::C_ValidRect(const Rect *r)
 
 void Executor::C_ValidRgn(RgnHandle r)
 {
+    WindowUpdateScope update;
     OffsetRgn(r, -PORT_BOUNDS(qdGlobals().thePort).left,
               -PORT_BOUNDS(qdGlobals().thePort).top);
     DiffRgn(WINDOW_UPDATE_REGION(qdGlobals().thePort), r,
@@ -75,6 +80,7 @@ int Executor::ROMlib_emptyvis = 0;
 
 void Executor::C_BeginUpdate(WindowPtr w)
 {
+    WindowUpdateScope update;
     /* #warning Should LM(SaveVisRgn) ever become 0? */
     if(!LM(SaveVisRgn))
         LM(SaveVisRgn) = (RgnHandle)NewHandle(0);

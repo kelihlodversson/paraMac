@@ -9,7 +9,7 @@ namespace Executor
 
 class EventRecorder : public EventSink
 {
-    fs::ofstream out;
+    std::ofstream out;
     int lastH = -1, lastV = -1;
 public:
     EventRecorder(fs::path fn) : out(fn) {}
@@ -22,7 +22,7 @@ public:
 
 class EventPlayback : public EventSink
 {
-    fs::ifstream in;
+    std::ifstream in;
     bool playbackActive;
     unsigned long nextEvent;
 

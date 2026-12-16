@@ -36,6 +36,42 @@ the host. Front-ends apply it differently — Qt uses `setMask`, Wayland uses
 **Update region**: `LM(VisRgn)` and per-window update regions control which portions of
 a window need repainting after being obscured or revealed.
 
+### Window frontend
+
+`src/vdriver/windowfrontend.h` provides the window-oriented interface for pTOS.
+The Window Manager and QuickDraw publish owned, immutable snapshots from the
+emulator thread. A frontend can enqueue each snapshot for its UI thread.
+`present()` must return promptly and must not call guest APIs or reenter the
+publisher. To attach or detach, call `setWindowFrontend()` on the emulator
+thread at a quiet point outside guest callbacks and menu or drag tracking.
+
+Each snapshot lists surfaces front to back. Window entries preserve the
+Macintosh WindowList order, including hidden windows, and report visible
+title-bar highlighting as activation. A new ID is assigned for each window
+lifetime. A frontend creates entries for new IDs, updates retained IDs, and
+disposes entries missing from the next snapshot. Closing a window
+retires its ID before its storage can be reused. Window creation, selection,
+visibility and geometry changes are published after the outer Window Manager
+operation completes, including nested work by a WDEF. The guest continues to
+own WDEF execution and the WindowList.
+
+The snapshots distinguish application windows, dialogs, classic floating
+palettes (WDEF 124), the menu bar, open menus and drag outlines. Bounds and
+region rectangles use signed guest screen coordinates with exclusive right
+and bottom edges. Subtract the origin of `contentBounds` for content-local
+coordinates. The structure and content regions describe the WDEF shape.
+The update region reflects pending guest repaint requests. Frame damage
+reports clipped, conservative pixel repaint hints per visible surface,
+including occluded areas. Window lifetime and geometry use these individual
+regions and do not depend on the legacy rootless mask.
+
+A frontend returning false or throwing from `present()` is detached. Guest
+operations continue, and a replacement frontend receives the current scene
+on attachment. Application launch and Window Manager reset retire the old
+scene. Headless execution needs no observer. The interface supplies window
+state and damage, while CUIS/CDIS window creation and retained backing stores
+belong to later milestones.
+
 ### Source Files
 
 `src/wind/windDisplay.cpp`, `windMisc.cpp`, `windMouse.cpp`, `windDocdef.cpp`,

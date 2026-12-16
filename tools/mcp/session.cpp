@@ -10,8 +10,6 @@
 #include <string>
 #include <utility>
 
-namespace json = boost::json;
-namespace asio = boost::asio;
 
 namespace Executor::mcp
 {
@@ -69,7 +67,7 @@ asio::generic::stream_protocol::endpoint parseEndpoint(const std::string &endpoi
         if(host.empty())
             host = "127.0.0.1";
 
-        boost::system::error_code ec;
+        std::error_code ec;
         auto address = asio::ip::make_address(host, ec);
 
         if(ec)
@@ -99,7 +97,7 @@ void Session::connect(const std::string &endpoint)
 
     close();
 
-    boost::system::error_code ec;
+    std::error_code ec;
 
     socket_.open(address.protocol(), ec);
     if(ec)
@@ -117,7 +115,7 @@ void Session::connect(const std::string &endpoint)
 
 void Session::close()
 {
-    boost::system::error_code ec;
+    std::error_code ec;
     socket_.close(ec);
 
     buffer_.consume(buffer_.size());
@@ -128,31 +126,31 @@ bool Session::isOpen() const
     return socket_.is_open();
 }
 
-json::object Session::request(json::object command)
+Json Session::request(Json command)
 {
     return runSync(ioc_, requestAsync(std::move(command)));
 }
 
-asio::awaitable<json::object> Session::requestAsync(json::object command)
+asio::awaitable<Json> Session::requestAsync(Json command)
 {
     command["id"] = nextId_++;
-    std::string text = json::serialize(command) + "\n";
+    std::string text = command.dump() + "\n";
 
     /* Cancel the pending I/O on timeout; this throws below. */
     auto timedOut = std::make_shared<bool>(false);
 
     asio::steady_timer deadline(co_await asio::this_coro::executor);
     deadline.expires_after(kRequestTimeout);
-    deadline.async_wait([this, timedOut](const boost::system::error_code &ec) {
+    deadline.async_wait([this, timedOut](const std::error_code &ec) {
         if(!ec)
         {
             *timedOut = true;
-            boost::system::error_code ignored;
+            std::error_code ignored;
             socket_.cancel(ignored);
         }
     });
 
-    boost::system::error_code ec;
+    std::error_code ec;
 
     co_await asio::async_write(socket_, asio::buffer(text),
                                asio::redirect_error(asio::use_awaitable, ec));
@@ -177,13 +175,12 @@ asio::awaitable<json::object> Session::requestAsync(json::object command)
         std::getline(is, line);
     }
 
-    boost::system::error_code parseError;
-    json::value value = json::parse(line, parseError);
+    Json value = Json::parse(line, nullptr, false);
 
-    if(parseError || !value.is_object())
+    if(!value.is_object())
         throw std::runtime_error("executor sent a malformed reply");
 
-    co_return value.as_object();
+    co_return value;
 }
 
 }

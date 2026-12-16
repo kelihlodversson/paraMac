@@ -19,10 +19,8 @@ License
 
 MIT-Style license, see COPYING.
 
-The cxmon monitor, on which Executor's new built-in debugger is based,
-is released under GPL v2+, so you are essentially bound by the GPL's terms
-for all of Executor; however, cxmon is an optional component, which can easily
-be removed should a non-copyleft version of Executor be needed.
+The GPL-2.0-or-later cxmon monitor is excluded by default. See the [dependency
+licenses](docs/ptos-m1.md#licenses) for the other components.
 
 Credits
 -------
@@ -68,15 +66,11 @@ Wolfgang Thaller (https://github.com/autc04) subsequently took over maintenance 
 Building and Running
 --------------------
 
-The native pTOS cross-build and headless execution workflow is tracked in [M1](https://github.com/kelihlodversson/pt-executor/issues/1). x32 is the initial target; ARM and native m68k support are planned in [M9](https://github.com/kelihlodversson/pt-executor/issues/9).
-
-Initialize the source dependencies with:
-
-```sh
-git submodule update --init --recursive
-```
-
-The target toolchain and build-host generators must be kept separate. The inherited build system uses C++20, CMake, Ruby, Perl and Bison, along with other dependencies that will be reviewed as part of the pTOS port. Native pTOS build and installation instructions will be documented as the implementation progresses.
+M1 targets headless pTOS x32 and ARM. CMake defaults to x32 and provides
+`cmake/ptos-arm.cmake` for ARM. Both require pTOS SDK 1.0.7 with its
+hosted C++20 component. See the
+[M1 build and test workflow](docs/ptos-m1.md) for generator build instructions,
+native ELF builds, and headless tests in QEMU.
 
 For existing Executor builds on Linux, macOS or Windows, including Qt, SDL, X11, Wayland and Nix instructions, refer to the [parent project documentation](https://github.com/autc04/executor).
 

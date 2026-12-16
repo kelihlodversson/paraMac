@@ -16,6 +16,7 @@
 
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 #include <dial/itm.h>
 #include <ctl/ctl.h>
 #include <mman/mman.h>
@@ -175,6 +176,7 @@ ROMlib_new_dialog_common(DialogPtr dp,
                          int32_t ref_con,
                          Handle items)
 {
+    WindowUpdateScope update;
     GUEST<INTEGER> *ip;
     INTEGER i;
     itmp itp;

@@ -27,6 +27,7 @@
 #define _USE_MATH_DEFINES
 #include <math.h>
 #include <algorithm>
+#include <numbers>
 
 using namespace Executor;
 
@@ -957,7 +958,7 @@ event_loop(void)
                         {
                             int hue, saturation;
 
-                            hue = (atan2(y, -x) + M_PI) / M_PI / 2 * 0xFFFF;
+                            hue = (atan2(y, -x) + std::numbers::pi) / std::numbers::pi / 2 * 0xFFFF;
                             saturation = saturation_fp / (192 / 2) * 0xFFFF;
 
                             hue_saturation_update(hue, saturation, true);
@@ -1140,7 +1141,7 @@ color_wheel_target_update(bool short_cut_p)
     /* draw the target at point corresponding to the current
      hue/saturation */
 
-    angle = (double)hue / 0xFFFF * 2 * M_PI;
+    angle = (double)hue / 0xFFFF * 2 * std::numbers::pi;
     dist = (double)saturation / 0xFFFF * 96.0;
 
     x = color_wheel_center_x + dist * cos(angle);

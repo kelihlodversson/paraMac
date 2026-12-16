@@ -2,6 +2,7 @@
 #include <vdriver/responsiveness.h>
 #include <error/error.h>
 #include <quickdraw/region.h>
+#include <wind/windFrontend.h>
 #include <base/profiling.h>
 
 #include <thread>
@@ -157,16 +158,19 @@ void VideoDriver::beepAtUser()
 
 void VideoDriver::setColors(int num_colors, const Executor::vdriver_color_t *color_array)
 {
-    std::lock_guard lk(mutex_);
-    for(int i = 0; i < num_colors; i++)
     {
-        colors_[i] = (0xFF << 24)
-                    | ((color_array[i].red >> 8) << 16)
-                    | ((color_array[i].green >> 8) << 8)
-                    | (color_array[i].blue >> 8);
+        std::lock_guard lk(mutex_);
+        for(int i = 0; i < num_colors; i++)
+        {
+            colors_[i] = (0xFF << 24)
+                        | ((color_array[i].red >> 8) << 16)
+                        | ((color_array[i].green >> 8) << 8)
+                        | (color_array[i].blue >> 8);
+        }
+        dirtyRects_.add(0, 0, height(), width());
+        requestUpdate();
     }
-    dirtyRects_.add(0,0, height(), width());
-    requestUpdate();
+    windowFrontendDamage({0, 0, height(), width()});
 }
 
 
@@ -190,9 +194,12 @@ void VideoDriver::setRootlessRegion(RgnHandle rgn)
 
 void VideoDriver::updateScreen(int top, int left, int bottom, int right)
 {
-    std::lock_guard lk(mutex_);
-    dirtyRects_.add(top, left, bottom, right);
-    requestUpdate();
+    {
+        std::lock_guard lk(mutex_);
+        dirtyRects_.add(top, left, bottom, right);
+        requestUpdate();
+    }
+    windowFrontendDamage({top, left, bottom, right});
 }
 
 bool VideoDriver::updateResponsivenessFeedback()

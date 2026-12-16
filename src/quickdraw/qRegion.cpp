@@ -1117,7 +1117,7 @@ static INTEGER npairs;
 
 #include "hintemplate.h"
 
-static LONGINT comparex(const void *cp1, const void *cp2)
+static int comparex(const void *cp1, const void *cp2)
 {
     const INTEGER *p1, *p2;
     LONGINT retval;
@@ -1142,7 +1142,7 @@ static LONGINT comparex(const void *cp1, const void *cp2)
     return retval;
 }
 
-static LONGINT comparey(const void *cp1, const void *cp2)
+static int comparey(const void *cp1, const void *cp2)
 {
     const INTEGER *p1, *p2;
     LONGINT retval;

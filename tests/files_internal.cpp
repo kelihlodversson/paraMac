@@ -1,9 +1,10 @@
+#include "test_filename.h"
+
 #include "gtest/gtest.h"
 
 #include <file/file.h>
 #include <FileMgr.h>
 
-#include <boost/filesystem/fstream.hpp>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -11,6 +12,18 @@
 #include <util/macstrings.h>
 
 using namespace Executor;
+
+TEST(FilesInternal, MacRomanFilenameRoundTrip)
+{
+    const fs::path nativeName(u8"Caf\u00e9");
+    const mac_string macName = {'C', 'a', 'f', 0x8e};
+    EXPECT_EQ(toMacRomanFilename(nativeName), macName);
+    EXPECT_EQ(toUnicodeFilename(macName), nativeName);
+
+#ifndef _WIN32
+    EXPECT_EQ(toMacRomanFilename(fs::path("Caf\xff")), (mac_string{'C', 'a', 'f', '?'}));
+#endif
+}
 
 TEST(FilesInternal, pathToFSSpec)
 {
@@ -70,7 +83,7 @@ struct HostFolder
     long dirID = 0;
 
     HostFolder()
-        : path(fs::current_path() / fs::unique_path("hostfolder-%%%%-%%%%"))
+        : path(fs::current_path() / Executor::Test::randomTestName("hostfolder-"))
     {
         fs::create_directory(path);
         // The parent's stamp is what tells the volume to re-scan, and on Windows a
@@ -78,7 +91,7 @@ struct HostFolder
         // need not change it. Nudge it so the new entry is visible, as the
         // LocalVolume tests do.
         const fs::path parent = path.parent_path();
-        fs::last_write_time(parent, fs::last_write_time(parent) + 1);
+        fs::last_write_time(parent, fs::last_write_time(parent) + std::chrono::seconds(1));
         auto spec = nativePathToFSSpec(path);
         EXPECT_TRUE(spec.has_value());
         if(!spec)
@@ -98,13 +111,13 @@ struct HostFolder
 
     ~HostFolder()
     {
-        boost::system::error_code ec;
+        std::error_code ec;
         fs::remove_all(path, ec);
     }
 
     void create(const std::string& name)
     {
-        fs::ofstream(path / name) << name;
+        std::ofstream(path / name) << name;
     }
 
     /* The folder's contents as the File Manager lists them. */
@@ -169,10 +182,11 @@ TEST(FilesInternal, HostFileDates)
 {
     HostFolder folder;
     folder.create("f");
-    fs::last_write_time(folder.path / "f", 0);
+    fs::last_write_time(folder.path / "f", fs::file_time_type::clock::from_sys(std::chrono::sys_seconds{}));
     letCacheExpire();
     EXPECT_EQ(2082844800u, folder.modDate("f"));
-    fs::last_write_time(folder.path / "f", 86400 * 365);
+    fs::last_write_time(folder.path / "f", fs::file_time_type::clock::from_sys(
+        std::chrono::sys_seconds(std::chrono::days(365))));
     EXPECT_EQ(2082844800u + 86400u * 365u, folder.modDate("f"));
 }
 

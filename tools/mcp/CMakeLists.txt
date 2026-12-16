@@ -6,7 +6,7 @@ add_executable(executor-mcp
     png.cpp
 )
 
-target_link_libraries(executor-mcp Boost::json PNG::PNG)
+target_link_libraries(executor-mcp paramac-control-deps PNG::PNG)
 
 if(WIN32)
     # asio needs the Winsock libraries, and MinGW does not autolink.

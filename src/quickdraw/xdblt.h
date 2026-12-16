@@ -6,6 +6,7 @@
 #include <quickdraw/cquick.h>
 #include <quickdraw/xdata.h>
 #include <quickdraw/region.h>
+#include <memory>
 
 extern "C" {
 extern void xdblt_canon_pattern(void);
@@ -45,6 +46,7 @@ extern void xdblt_pattern(RgnHandle rh, int mode,
                           int pat_x_rotate_count, int pat_y_rotate_count,
                           const Pattern& pattern, PixMap *dst,
                           uint32_t fg_color, uint32_t bk_color);
+const INTEGER *setupSpecialRegion(RgnHandle region, std::unique_ptr<INTEGER[]>& storage);
 }
 
 extern "C" {
@@ -63,37 +65,6 @@ extern uint32_t xdblt_dst_row_bytes;
 extern uint32_t xdblt_insert_bits;
 extern const uint32_t xdblt_mask_array[32];
 }
-
-/* This must be a macro instead of a function because it sometimes
- * does an alloca.  This macro is used by both the pattern and source
- * blitters.
- */
-#define SETUP_SPECIAL_RGN(rh, ptr_name)                         \
-    do                                                          \
-    {                                                           \
-        RgnPtr r = *(rh);                                   \
-        if(RGNP_SMALL_P(r))                                     \
-        {                                                       \
-            phony_special_region[0] = r->rgnBBox.top.raw();     \
-            phony_special_region[1] = r->rgnBBox.left;      \
-            phony_special_region[2] = r->rgnBBox.right;     \
-            phony_special_region[4] = r->rgnBBox.bottom.raw();  \
-            ptr_name = phony_special_region;                    \
-        }                                                       \
-        else if(RGNP_SPECIAL_P(r))                              \
-        {                                                       \
-            /* Already a special region. */                     \
-            ptr_name = RGNP_DATA(r);                            \
-        }                                                       \
-        else                                                    \
-        {                                                       \
-            INTEGER *space;                                     \
-            ptr_name = space = (INTEGER *)alloca(72 * 1024);    \
-            nonspecial_rgn_to_special_rgn(RGNP_DATA(r), space); \
-        }                                                       \
-    } while(0)
-
-extern Executor::INTEGER phony_special_region[7];
 
 typedef enum {
     XDBLT_COPY, /* == patCopy & 3 */

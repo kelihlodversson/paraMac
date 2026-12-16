@@ -4,8 +4,8 @@
 
 #include <base/common.h>
 
-#define _USE_MATH_DEFINES
 #include <math.h>
+#include <numbers>
 
 #include <SANE.h>
 #include <sane/float.h>
@@ -27,7 +27,7 @@ void Executor::C_ROMlib_Flog2X(x80_t *dp)
     DECLAREINOUT();
 
     /* FIXME - may lose precision! */
-    ieee_to_x80(out = log(in = x80_to_ieee(dp)) * M_LOG2E, dp);
+    ieee_to_x80(out = log(in = x80_to_ieee(dp)) * std::numbers::log2e, dp);
     warning_floating_point("log2(%f) == %f", (double)in, (double)out);
 }
 
@@ -45,7 +45,7 @@ void Executor::C_ROMlib_Flog21X(x80_t *dp)
     DECLAREINOUT();
 
     /* FIXME - may lose precision! */
-    ieee_to_x80(out = log1p(in = x80_to_ieee(dp)) * M_LOG2E, dp);
+    ieee_to_x80(out = log1p(in = x80_to_ieee(dp)) * std::numbers::log2e, dp);
     warning_floating_point("log21(%f) == %f", (double)in, (double)out);
 }
 
@@ -159,8 +159,14 @@ void Executor::C_ROMlib_FtanX(x80_t *dp)
 {
     DECLAREINOUT();
 
+#if PARAMAC_PTOS && defined(__x86_64__)
+    // SDK 1.0.7's x32 libm lacks the internal routine used by tanl.
+    in = x80_to_ieee(dp);
+    ieee_to_x80(out = sin(in) / cos(in), dp);
+#else
     /* FIXME - may lose precision! */
     ieee_to_x80(out = tan(in = x80_to_ieee(dp)), dp);
+#endif
     warning_floating_point("tan(%f) == %f",
                            (double)in, (double)out);
 }

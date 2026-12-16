@@ -14,6 +14,7 @@
 
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 #include <rsys/hook.h>
 #include <MemoryMgr.h>
 
@@ -124,6 +125,13 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
     int drawn;
 
     bool onDesktop = (qdGlobals().thePort == LM(WMgrPort)) || (qdGlobals().thePort == guest_cast<GrafPtr>(LM(WMgrCPort)));
+    const auto showOutline = [onDesktop](RgnHandle outline) {
+        if(onDesktop)
+        {
+            windowFrontendDragOutline(outline);
+            ROMlib_rootless_update(outline);
+        }
+    };
 
     rh = NewRgn();
     CopyRgn(rgn, rh);
@@ -136,9 +144,9 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
     PenMode(notPatXor);
     if((drawn = PtInRect(p, slop)))
     {
+        WindowUpdateScope update;
         PaintRgn(rgn); /* was Frame */
-        if(onDesktop)
-            ROMlib_rootless_update(rgn);
+        showOutline(rgn);
     }
     while(!GetOSEvent(mUpMask, &ev))
     {
@@ -157,13 +165,13 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
                 ep.h = LoWord(l);
             if(p.h != ep.h || p.v != ep.v)
             {
+                WindowUpdateScope update;
                 if(drawn)
                     PaintRgn(rgn);
                 drawn = true;
                 OffsetRgn(rgn, ep.h - p.h, ep.v - p.v);
                 PaintRgn(rgn);
-                if(onDesktop)
-                    ROMlib_rootless_update(rgn);
+                showOutline(rgn);
                 p.h = ep.h;
                 p.v = ep.v;
             }
@@ -172,9 +180,9 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
         {
             if(drawn)
             {
+                WindowUpdateScope update;
                 PaintRgn(rgn);
-                if(onDesktop)
-                    ROMlib_rootless_update(nullptr);
+                showOutline(nullptr);
             }
             drawn = false;
         }
@@ -206,9 +214,9 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
     }
     if(drawn)
     {
+        WindowUpdateScope update;
         PaintRgn(rgn);
-        if(onDesktop)
-            ROMlib_rootless_update(nullptr);
+        showOutline(nullptr);
     }
     SetPenState(&ps);
     DisposeRgn(rh);
@@ -274,6 +282,7 @@ void Executor::C_SaveOld(WindowPeek w)
 
 void Executor::C_PaintOne(WindowPeek w, RgnHandle clobbered)
 {
+    WindowUpdateScope update;
     RgnHandle rh;
 
     ThePortGuard guard(wmgr_port);
@@ -338,6 +347,7 @@ void Executor::C_PaintOne(WindowPeek w, RgnHandle clobbered)
 
 void Executor::C_PaintBehind(WindowPeek w, RgnHandle clobbered)
 {
+    WindowUpdateScope update;
     RgnHandle rh, testrgn;
     WindowPeek wp;
 
@@ -414,6 +424,7 @@ void Executor::C_CalcVisBehind(WindowPeek w, RgnHandle clobbered)
 
 void Executor::C_DrawNew(WindowPeek w, Boolean flag)
 {
+    WindowUpdateScope update;
     RgnHandle r1, r2;
 
     r1 = NewRgn();

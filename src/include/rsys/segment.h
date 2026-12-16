@@ -16,7 +16,7 @@ struct finderinfo
     GUEST<AppFile[1]> files;
 };
 
-extern void InitAppFiles(const std::vector<std::string>&);
+extern bool InitAppFiles(const std::vector<std::string>& files, bool requireApplication = false);
 extern void empty_timer_queues();
 
 extern void C_LoadSeg(INTEGER segno);

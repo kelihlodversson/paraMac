@@ -127,7 +127,26 @@ setup_dst_bitmap(int log2_bpp, PixMap *dst_pixmap)
     return xdblt_x_offset << 3;
 }
 
-INTEGER phony_special_region[7] = { 0, 0, 0, RGN_STOP, 0, RGN_STOP, RGN_STOP_X };
+const INTEGER *Executor::setupSpecialRegion(RgnHandle region, std::unique_ptr<INTEGER[]>& storage)
+{
+    static INTEGER rectRegion[7] = {0, 0, 0, RGN_STOP, 0, RGN_STOP, RGN_STOP_X};
+    RgnPtr r = *region;
+    if(RGNP_SMALL_P(r))
+    {
+        rectRegion[0] = r->rgnBBox.top.raw();
+        rectRegion[1] = r->rgnBBox.left;
+        rectRegion[2] = r->rgnBBox.right;
+        rectRegion[4] = r->rgnBBox.bottom.raw();
+        return rectRegion;
+    }
+    if(RGNP_SPECIAL_P(r))
+        return RGNP_DATA(r);
+
+    // Keep the conversion buffer off the native stack.
+    storage = std::make_unique_for_overwrite<INTEGER[]>(72 * 1024 / sizeof(INTEGER));
+    nonspecial_rgn_to_special_rgn(RGNP_DATA(r), storage.get());
+    return storage.get();
+}
 
 /* This is the fastest blitter function.  It can be called when the
  * xdata is one row tall and 4 bytes wide, the xdata pixels are not
@@ -162,7 +181,8 @@ void Executor::xdblt_xdata_norgb_norotate(RgnHandle rh, int mode,
     xdblt_log2_bpp = log2_bpp = x->log2_bpp;
 
     setup_dst_bitmap(log2_bpp, dst);
-    SETUP_SPECIAL_RGN(rh, xdblt_rgn_start);
+    std::unique_ptr<INTEGER[]> regionBuffer;
+    xdblt_rgn_start = setupSpecialRegion(rh, regionBuffer);
 
     /* Actually do the blit. */
     xdblt_canon_pattern();
@@ -224,7 +244,8 @@ void Executor::xdblt_xdata_short_narrow(RgnHandle rh, int mode,
     pat_x_rotate_count <<= log2_bpp;
     pat_x_rotate_count += setup_dst_bitmap(log2_bpp, dst);
 
-    SETUP_SPECIAL_RGN(rh, xdblt_rgn_start);
+    std::unique_ptr<INTEGER[]> regionBuffer;
+    xdblt_rgn_start = setupSpecialRegion(rh, regionBuffer);
 
     if(mode_canon_p)
         flip = 0;
@@ -377,7 +398,8 @@ void Executor::xdblt_xdata_complex(RgnHandle rh, int mode,
         xdblt_stub_table = x->stub_table_for_mode[mode & 3];
     xdblt_pattern_row_0 = (-pat_y_rotate_count) & x->height_minus_1;
     xdblt_pattern_height_minus_1 = x->height_minus_1;
-    SETUP_SPECIAL_RGN(rh, xdblt_rgn_start);
+    std::unique_ptr<INTEGER[]> regionBuffer;
+    xdblt_rgn_start = setupSpecialRegion(rh, regionBuffer);
 
     xdblt_canon_pattern();
 }
@@ -494,7 +516,8 @@ do_short_narrow_pattern(RgnHandle rh, int mode, uint32_t v, PixMap *dst,
     xdblt_pattern_end = &xdblt_pattern_value + 1;
 
     /* Set up the region appropriately. */
-    SETUP_SPECIAL_RGN(rh, xdblt_rgn_start);
+    std::unique_ptr<INTEGER[]> regionBuffer;
+    xdblt_rgn_start = setupSpecialRegion(rh, regionBuffer);
 
     /* Actually do the blit. */
     xdblt_canon_pattern();
