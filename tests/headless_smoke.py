@@ -15,8 +15,9 @@ def write_application(path, include_code=True):
     # CODE 0 describes the A5 world and a single jump-table entry for CODE 1.
     jump_table = struct.pack(">4H", 0, 0x3F3C, 1, 0xA9F0)  # MOVE.W #1,-(SP); _LoadSeg
     code0 = struct.pack(">4I", 64, 0, len(jump_table), 32) + jump_table
-    # CODE 1 has one entry and calls SysBeep(1) followed by ExitToShell().
-    code1 = struct.pack(">6H", 0, 1, 0x3F3C, 1, 0xA9C8, 0xA9F4)
+    # CODE 1 calls SysBeep(1), Delay(1) and ExitToShell().
+    # MOVEA.W #1,A0 passes one tick to Delay, which returns the count in D0.
+    code1 = struct.pack(">9H", 0, 1, 0x3F3C, 1, 0xA9C8, 0x307C, 1, 0xA03B, 0xA9F4)
     resources = (code0, code1) if include_code else ()
 
     data = bytearray()
@@ -82,9 +83,9 @@ def check_launch(executor):
                 raise SystemExit(f"Expected exit {status} and {pattern!r}. Got {result.returncode}:\n{output}")
 
         verify(run("-h"), 0, r"--logtraps-filter")
-        verify(run("--logtraps", "--logtraps-filter=SysBeep,ExitToShell",
+        verify(run("--logtraps", "--logtraps-filter=SysBeep,Delay,ExitToShell",
                    "--size", "512x342", "-applzone", "4M", "--system", "7.5.5", str(app)),
-               0, r"SysBeep\(.*[\s\S]*ExitToShell\(")
+               0, r"SysBeep\([\s\S]*Delay\([\s\S]*ExitToShell\(")
         verify(run("--bpp", "3", str(app)), 1, "invalid value .* for option '--bpp'")
         verify(run("--system", "--logtraps", str(app)), 1, "option '--system' requires a value")
         verify(run(), 1, "a Macintosh application path is required")

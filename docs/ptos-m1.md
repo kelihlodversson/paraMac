@@ -21,13 +21,14 @@ cmake --install build/host-tools --prefix "$PWD/build/host-tools/install"
 This builds the native map and QuickDraw table generators, syn68k's `syngen`
 and PowerCore's `powergenerator`. The target build invokes those executables
 from `PARAMAC_HOST_TOOLS_DIR` and runs the script generators with the build-host
-interpreters. The generated CPU tables, Multiversal headers and Toolbox
-marshallers are compiled by the target compiler. Set `TWENTYFOUR` and
+interpreters. The host `syngen` emits 32-bit synthetic opcodes for both targets.
+The generated CPU tables, Multiversal headers and Toolbox marshallers are
+compiled by the target compiler. Set `TWENTYFOUR` and
 `SYN68K_NONDIRECT` consistently in the two build trees if overriding their
 defaults. CMake 4.x may require `-DCMAKE_POLICY_VERSION_MINIMUM=3.10` in the
 runtime or host-test tree for older submodule CMake files.
 
-## Cross-build status
+## Cross-build
 
 [pTOS SDK 1.0.7](https://github.com/kelihlodversson/pTOS-toolchain/releases/tag/v1.0.7)
 is the baseline for both targets. It uses GCC 16.2.0, GNU Binutils 2.45
@@ -40,9 +41,8 @@ and libm. The SDK provides native threads and TLS, monotonic timing,
 | x32 | `ptos-sdk-x86-64`, `ptos-cxx-x86-64` | `/opt/ptos/x86_64` | `cmake/ptos-x32.cmake` |
 | ARM | `ptos-sdk-arm`, `ptos-cxx-arm` | `/opt/ptos/arm` | `cmake/ptos-arm.cmake` |
 
-The ParaMac build also needs the platform adapters and target dependencies
-listed below. Use distinct build directories for x32 and ARM. This command
-shows ARM using the SDK's default hard-float ABI.
+Use distinct build directories for x32 and ARM. This command builds ARM
+using the SDK's default hard-float ABI.
 
 ```sh
 cmake -S . -B build/ptos-arm \
@@ -56,51 +56,49 @@ For x32, use `build/ptos-x32`, `cmake/ptos-x32.cmake`, and the x32 SDK prefix
 from the table. The prefix can be omitted when both target drivers are on
 `PATH`. CMake verifies the pTOS ABI and links its C++20 probe using exceptions,
 threads, TLS, a monotonic clock, filesystem operations, and signal and timer
-calls. It searches the compiler's sysroot and any target dependency prefixes supplied via
-`CMAKE_FIND_ROOT_PATH`. The intended output is `paramac.elf` in the selected
+calls. It searches the compiler's sysroot and any target dependency prefixes
+supplied via `CMAKE_FIND_ROOT_PATH`. The output is `paramac.elf` in the selected
 build directory.
 
 ### Runtime dependencies
 
-| Area | Remaining work for x32 and ARM |
+| Area | Status on x32 and ARM |
 | --- | --- |
-| C++20 / startup | Use the SDK's default native ELF vector entry with a C-linkage `main`. Verify global constructors and exception unwinding through ParaMac's generated trap dispatch and CPU interpreter. |
-| Threads and timers | The pTOS entry path runs the emulator on the initial thread. The inherited emulator still uses synchronization and framebuffer workers, plus `pthread_sigmask`, `setitimer` and `sigsuspend` in `src/time/syncint.cpp`. Adapt timer and interrupt delivery to pTOS, including guest idle and busy-loop behavior. Use the SDK's pthread and monotonic clock support where applicable. |
-| Guest memory | Validate each target's process image, stack and heap against syn68k and `src/mman/mman.cpp` guest-address translation. The SDK lacks the `sys/mman.h` and fault-signal interfaces used by hosted paths. Use the pTOS mapping ABI where required and test guest-memory faults separately. |
-| Filesystem | Route paths, directory enumeration, file identity, and fork I/O through the native filesystem interfaces. The core uses `std::filesystem` and the standard C++ stream library. Verify case and path handling, MacBinary or AppleDouble metadata, writable configuration folders, and the File Manager on a native volume. |
-| Hosted subsystems | Select pTOS adapters or build out hosted serial, MacTCP sockets, fault diagnostics and print spool calls. The headless renderer already supplies a memory framebuffer. |
+| C++20 / startup | The SDK's ELF vector entry calls a C-linkage `main`. ARM builds include unwind tables for syn68k's C frames so `ExitToShell` can return through generated trap dispatch. On x32, ParaMac links libm ahead of libstdc++ and uses sine divided by cosine for the SANE tangent call while SDK 1.0.7 lacks libm's internal `tanl` routine. |
+| Threads and timers | The initial thread drives the headless emulator. `ITIMER_REAL` and `SIGALRM` wake the guest's Time Manager during `Delay`. Thread-directed wakeups for future frontends remain separate work. |
+| Guest memory | Both targets use the 32-bit guest address translation. The hosted fault diagnostics require `SA_SIGINFO` and `sigaltstack`, which remain unavailable on pTOS. |
+| Filesystem | ParaMac mounts native drive roots and opens MacBinary applications through the LocalVolume File Manager. HFS writeback uses `Fsync` and LocalVolume fork resizing requires filesystem support for MiNT `FTRUNCATE`. |
+| Hosted subsystems | The headless renderer supplies a memory framebuffer. Native serial, MacTCP and printer spooling require pTOS adapters. |
 | Persistent file IDs | `PARAMAC_ENABLE_LMDB=OFF` uses session-only IDs for LocalVolume and is the pTOS default. HFS stores CNIDs in its catalog independently. Use a persistent backend with LocalVolume for workloads that reopen aliases or file-ID references across launches. An LMDB port needs its file mapping, locking, and durability primitives. |
 
 Both guest CPU cores stay enabled in M1. syn68k uses its portable interpreter
 and its existing `SYN68K_NONDIRECT` switch. `TWENTYFOUR` selects 24-bit guest
-addressing for memory-constrained builds. Host networking and the GPL monitor
-are opt-in via `PARAMAC_ENABLE_CONTROL` and `PARAMAC_ENABLE_CXMON` respectively.
+addressing for memory-constrained builds. The hosted control server and GPL
+monitor are opt-in via `PARAMAC_ENABLE_CONTROL` and `PARAMAC_ENABLE_CXMON`.
 The host-side CTest suite is opt-in via `PARAMAC_HOST_DEVELOPMENT` or
 `PARAMAC_BUILD_TESTS`.
 
 ## Test direct launch
 
 The test app is generated by [tests/headless_smoke.py](../tests/headless_smoke.py).
-Its MacBinary resource fork contains original 68k code that calls the Toolbox
-trap `SysBeep(1)`, then `ExitToShell()`. It requires no Apple ROM, headers or
+Its MacBinary resource fork contains original 68k code that calls `SysBeep(1)`,
+waits for one tick with `Delay(1)`, and calls `ExitToShell()`. It requires no Apple ROM, headers or
 compiler.
 
 ```sh
 python3 tests/headless_smoke.py --write-fixture SMOKE.BIN
 ```
 
-For target acceptance, add the fixture and native ELF to a writable FAT disk
-image for each pTOS QEMU boot. Use a kernel and EmuCON with native ELF vector
-entry, managed threads, and TLS, as in the
-[SDK runtime test fixture](https://github.com/kelihlodversson/pTOS/tree/cd651cbde6167a737a28c1fc3f4f65c225a850a0).
-The [SDK QEMU runner](https://github.com/kelihlodversson/pTOS-toolchain/blob/v1.0.7/tests/cxx-qemu.py)
-shows the x32 UEFI PC and ARM Cortex-A7 `virt` configurations. Verify ELF32,
-the corresponding machine type, and program type EXEC with the SDK's
-`readelf -h`. From EmuCON, launch with
-`PARAMAC.ELF --headless --logtraps --logtraps-filter SysBeep,ExitToShell SMOKE.BIN`.
-The test requires both guest trap records in order, exit status 0 and a return
-to EmuCON. Also check that missing, non-application and damaged input exits
-with an error without opening a chooser. This test remains pending on pTOS.
+ParaMac stores its configuration and bundled System resources under
+`HOME/PARAMAC`. With `HOME` unset, it uses `PARAMAC` on the current drive.
+From EmuCON, launch with
+`PARAMAC.ELF --headless --logtraps --logtraps-filter SysBeep,Delay,ExitToShell SMOKE.BIN`.
+
+The [QEMU test runner](../tests/ptos_headless.py) builds a writable FAT disk
+with the native ELF, a test launcher and the fixture. The launcher checks
+the three guest traps in order, exit status 0, and a return to the native
+caller. It also checks missing, non-application and damaged input. Use a
+[pTOS kernel with native ELF vector entry and SIGALRM](https://github.com/kelihlodversson/pTOS/tree/4cdeb87547d6c9e61b2bc14cc0641d9d0ab67afe).
 
 For regression coverage during the port, the host test runs the same fixture
 and checks successful and rejected launches. The test driver needs Python 3.
@@ -116,8 +114,8 @@ ctest --test-dir build/host-test -LE xfail --output-on-failure
 [ParaMac CI](../.github/workflows/build.yml) uses Linux build hosts. The headless
 regression runs the 68k launch fixture and the CTest suite with LMDB enabled
 and disabled. The x32 and ARM jobs install checksummed SDK 1.0.7 Debian
-packages, configure ParaMac, link the hosted C++20 probe and generate the
-Toolbox, QuickDraw and both guest CPU sources with native tools.
+packages, build the complete headless ELF and run the Macintosh fixture in
+QEMU on each architecture.
 
 After installing the host generators, reproduce the CI checks with Ninja
 using the toolchain and SDK prefix for either target.
@@ -129,12 +127,10 @@ cmake -S . -B "build/ptos-$target" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="cmake/ptos-$target.cmake" \
   -DPTOS_SDK_ROOT="$sdk_prefix" \
   -DPARAMAC_HOST_TOOLS_DIR="$PWD/build/host-tools/install/bin"
-cmake --build "build/ptos-$target" --target paramac-generated-sources \
-  syn68k/runtime/syn68k.c PowerCore/generated.interpret1.h
+cmake --build "build/ptos-$target" --target executor-headless
+python3 tests/ptos_headless.py "$target" "$sdk_prefix" /path/to/ptos-kernel \
+  "build/ptos-$target/paramac.elf"
 ```
-
-SDK 1.0.7 supplies the `signal.h` interface used by syn68k. The native
-Macintosh application test in QEMU remains pending.
 
 ## Licenses
 

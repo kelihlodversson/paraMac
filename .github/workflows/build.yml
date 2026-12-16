@@ -58,9 +58,9 @@ jobs:
           if-no-files-found: ignore
 
   ptos-sdk:
-    name: pTOS ${{ matrix.target }} SDK and source generation
+    name: pTOS ${{ matrix.target }} build and headless launch
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -68,24 +68,36 @@ jobs:
           - target: x32
             sdk_arch: x86-64
             sdk_root: /opt/ptos/x86_64
+            kernel_config: pc-x86_64
+            kernel_image: pc-x86_64.efi
+            qemu_packages: qemu-system-x86 ovmf
           - target: arm
             sdk_arch: arm
             sdk_root: /opt/ptos/arm
+            kernel_config: virt-arm-aspace
+            kernel_image: virt-arm.elf
+            qemu_packages: qemu-system-arm
     env:
       PTOS_SDK_VERSION: '1.0.7'
       PTOS_TARGET: ${{ matrix.target }}
       PTOS_SDK_ARCH: ${{ matrix.sdk_arch }}
       PTOS_SDK_ROOT: ${{ matrix.sdk_root }}
+      PTOS_KERNEL_CONFIG: ${{ matrix.kernel_config }}
+      PTOS_KERNEL_IMAGE: ${{ matrix.kernel_image }}
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
 
       - name: Install build-host prerequisites
+        timeout-minutes: 5
+        env:
+          QEMU_PACKAGES: ${{ matrix.qemu_packages }}
         run: |
+          read -r -a qemu_packages <<< "$QEMU_PACKAGES"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build \
-            bison ruby perl
+            bison ruby perl python3-venv dosfstools mtools "${qemu_packages[@]}"
 
       - name: Install the pinned SDK and hosted C++ runtime
         run: |
@@ -113,7 +125,30 @@ jobs:
             -DPTOS_SDK_ROOT="$PTOS_SDK_ROOT" \
             -DPARAMAC_HOST_TOOLS_DIR="$GITHUB_WORKSPACE/build/host-tools/install/bin"
 
-      - name: Generate the Toolbox, QuickDraw and guest CPU sources
+      - name: Build the headless native ELF
         run: |
-          cmake --build build/ptos --parallel 4 --target \
-            paramac-generated-sources syn68k/runtime/syn68k.c PowerCore/generated.interpret1.h
+          cmake --build build/ptos --parallel 4 --target executor-headless
+
+      - name: Check out the pTOS kernel with SIGALRM support
+        uses: actions/checkout@v6
+        with:
+          repository: kelihlodversson/pTOS
+          ref: 4cdeb87547d6c9e61b2bc14cc0641d9d0ab67afe
+          path: build/ptos-kernel
+          submodules: recursive
+
+      - name: Build the pTOS kernel
+        run: |
+          python3 -m venv build/kernel-tools
+          export PATH="$PWD/build/kernel-tools/bin:$PTOS_SDK_ROOT/bin:$PATH"
+          python3 -m pip install kconfiglib==14.1.0
+          cd build/ptos-kernel
+          make "${PTOS_KERNEL_CONFIG}_defconfig"
+          CONFIG_= python3 -m setconfig CONF_WITH_CLI=y CONF_EXTERNAL_DESK=n \
+            CONF_WITH_ELF_SHARED=n CONF_WITH_X86_64_MEMTEST=n
+          make -j4 "$PTOS_KERNEL_IMAGE"
+
+      - name: Run the Macintosh fixture in QEMU
+        run: |
+          python3 tests/ptos_headless.py "$PTOS_TARGET" "$PTOS_SDK_ROOT" \
+            build/ptos-kernel build/ptos/paramac.elf

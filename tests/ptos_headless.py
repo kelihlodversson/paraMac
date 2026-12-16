@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Run the headless ParaMac fixture in native pTOS QEMU guests."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+
+from headless_smoke import write_application
+
+
+def run(target, prefix, kernel, executor, work):
+    stage = work / "stage"
+    stage.mkdir()
+    disk = work / "disk.img"
+    serial = work / "serial.log"
+    qemu = ["-nic", "none", "-display", "none", "-monitor", "none", "-serial", f"file:{serial}"]
+    if target == "x32":
+        driver = "x86_64-unknown-ptos-elfx32"
+        firmware = Path(os.environ.get("OVMF_DIR", "/usr/share/OVMF"))
+        vars_file = work / "vars.fd"
+        shutil.copyfile(firmware / "OVMF_VARS_4M.fd", vars_file)
+        boot = stage / "EFI" / "BOOT"
+        boot.mkdir(parents=True)
+        shutil.copyfile(kernel / "pc-x86_64.efi", boot / "BOOTX64.EFI")
+        qemu = ["qemu-system-x86_64", *qemu, "-machine", "pc", "-cpu", "qemu64,+pdpe1gb",
+                "-m", "256", "-drive", f"if=pflash,readonly=on,format=raw,file={firmware / 'OVMF_CODE_4M.fd'}",
+                "-drive", f"if=pflash,format=raw,file={vars_file}", "-drive", f"format=raw,file={disk}"]
+    else:
+        driver = "arm-unknown-ptos-elf"
+        qemu = ["qemu-system-arm", *qemu, "-machine", "virt,highmem=off", "-cpu", "cortex-a7",
+                "-m", "128", "-kernel", str(kernel / "virt-arm.elf"),
+                "-global", "virtio-mmio.force-legacy=false", "-drive", f"if=none,id=disk,format=raw,file={disk}",
+                "-device", "virtio-blk-device,drive=disk"]
+    if qemu_data := os.environ.get("QEMU_DATA_DIR"):
+        qemu += ["-L", qemu_data]
+
+    launcher = Path(__file__).with_name("ptos_launcher.c")
+    subprocess.run([prefix / "bin" / f"{driver}-gcc", "--ptos-elf-entry", launcher,
+                    "-o", stage / "EMUCON.TOS"], check=True)
+    shutil.copyfile(executor, stage / "PARAMAC.ELF")
+    write_application(stage / "SMOKE.BIN")
+    write_application(stage / "DAMAGED.BIN", include_code=False)
+    (stage / "DOCUMENT.TXT").write_text("This is not a Macintosh application.\n")
+    subprocess.run(["sh", kernel / "tools" / "mkhdisk.sh", disk, "33554432", *sorted(stage.iterdir())], check=True)
+
+    output = ""
+    with (work / "qemu.log").open("w") as qemu_log, subprocess.Popen(
+        qemu, stdout=qemu_log, stderr=subprocess.STDOUT
+    ) as process:
+        try:
+            deadline = time.monotonic() + 120
+            while time.monotonic() < deadline and process.poll() is None:
+                if serial.exists():
+                    output = serial.read_text(errors="replace")
+                _, _, launch = output.partition("ParaMac smoke: BEGIN")
+                positive, _, failures = launch.partition("ParaMac smoke: guest exit ")
+                match = re.search(r"ParaMac smoke: rejected exits (-?\d+) (-?\d+) (-?\d+)\r?\n", failures)
+                if match:
+                    if (failures.startswith("0\n") and match.groups() == ("1", "1", "1")
+                            and re.search(r"SysBeep\([\s\S]*Delay\([\s\S]*ExitToShell\(", positive)
+                            and failures.count("cannot open") >= 2 and "launch failure" in failures):
+                        print(f"{target}: native ParaMac verified Toolbox traps and direct launch exit statuses")
+                        return
+                    break
+                if re.search(r"ParaMac smoke: guest exit -?[1-9]\d*\r?\n|process fault:|panic:", launch):
+                    break
+                time.sleep(0.1)
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+    raise SystemExit(f"{target}: native ParaMac launch failed\n{output[-12000:]}\n"
+                     + (work / "qemu.log").read_text(errors="replace")[-2000:])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=("x32", "arm"))
+    parser.add_argument("sdk", type=Path)
+    parser.add_argument("kernel", type=Path, help="pTOS checkout with a built kernel")
+    parser.add_argument("executor", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="paramac-ptos-") as temp:
+        run(args.target, args.sdk.resolve(), args.kernel.resolve(), args.executor.resolve(), Path(temp))
