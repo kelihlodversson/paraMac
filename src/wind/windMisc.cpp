@@ -149,8 +149,9 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
         PaintRgn(rgn); /* was Frame */
         showOutline(rgn);
     }
-    while(!GetOSEvent(mUpMask, &ev))
+    for(;;)
     {
+        const auto released = GetOSEvent(mUpMask, &ev);
         GlobalToLocal(&ev.where);
         Point ep = ev.where.get();
         if(PtInRect(ep, slop))
@@ -187,6 +188,8 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
             }
             drawn = false;
         }
+        if(released)
+            break;
         if(proc)
         {
             long saved0, saved1, saved2, saved3, savea0, savea1, savea2, savea3;

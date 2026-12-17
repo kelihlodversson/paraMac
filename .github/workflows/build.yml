@@ -160,6 +160,10 @@ jobs:
           python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
             --screenshot "build/ptos/paramac-$PTOS_TARGET.ppm"
 
+      - name: Drive CUIS input and Toolbox tracking in QEMU
+        run: |
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf --input
+
       - name: Upload the QEMU screenshot
         uses: actions/upload-artifact@v7
         with:

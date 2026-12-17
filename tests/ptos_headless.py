@@ -31,7 +31,8 @@ def qemu_command(target, kernel, stage, work, disk, serial, *, graphics=False):
                 "-global", "virtio-mmio.force-legacy=false", "-drive", f"if=none,id=disk,format=raw,file={disk}",
                 "-device", "virtio-blk-device,drive=disk"]
         if graphics:
-            qemu += ["-device", "virtio-gpu-device"]
+            qemu += ["-device", "virtio-gpu-device", "-device", "virtio-mouse-device",
+                     "-device", "virtio-keyboard-device"]
     if qemu_data := os.environ.get("QEMU_DATA_DIR"):
         qemu += ["-L", qemu_data]
     return qemu

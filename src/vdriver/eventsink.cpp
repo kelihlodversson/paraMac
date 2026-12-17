@@ -108,6 +108,8 @@ void EventSink::suspendEvent()
 {
     runOnEmulatorThread([this] {
         bool synthesizeEvents = !send_suspend_resume_events;
+        keytransState = 0;
+        ROMlib_SetAutokey(-1);
 
         for(unsigned key = 0; key < 128; key++)
         {

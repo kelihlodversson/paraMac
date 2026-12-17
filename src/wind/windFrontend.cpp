@@ -35,6 +35,7 @@ WindowId nextId = 1;
 WindowId menuBarId = 0;
 unsigned updateDepth = 0;
 bool windowManagerReady = false;
+WindowPtr modalWindow = nullptr;
 
 bool nonempty(WindowRect rect)
 {
@@ -216,6 +217,16 @@ WindowUpdateScope::~WindowUpdateScope()
         publish();
 }
 
+ModalWindowScope::ModalWindowScope(WindowPtr window) noexcept : previous_(modalWindow)
+{
+    modalWindow = window;
+}
+
+ModalWindowScope::~ModalWindowScope()
+{
+    modalWindow = previous_;
+}
+
 void resetWindowFrontend(bool ready) noexcept
 {
     resetWindowRasters();
@@ -261,12 +272,28 @@ void flushWindowFrontend() noexcept
     publish();
 }
 
-void readWindowFrontendPixels(WindowId id, WindowRect rect, std::vector<uint32_t>& pixels)
+WindowPtr windowForFrontendId(WindowId id) noexcept
 {
     const auto it = std::ranges::find_if(identities, [id](const auto& entry) {
         return entry.second.id == id;
     });
-    readWindowRaster(it == identities.end() ? nullptr : (WindowPtr)it->first, rect, pixels);
+    return it == identities.end() ? nullptr : (WindowPtr)it->first;
+}
+
+WindowId modalWindowFrontendId() noexcept
+{
+    const auto it = identities.find((WindowPeek)modalWindow);
+    return it != identities.end() ? it->second.id : 0;
+}
+
+bool windowFrontendCanActivate() noexcept
+{
+    return windowManagerReady && updateDepth == 0;
+}
+
+void readWindowFrontendPixels(WindowId id, WindowRect rect, std::vector<uint32_t>& pixels)
+{
+    readWindowRaster(windowForFrontendId(id), rect, pixels);
 }
 
 void windowFrontendOpenMenu(Rect bounds) noexcept

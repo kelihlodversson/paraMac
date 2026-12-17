@@ -252,8 +252,9 @@ LONGINT Executor::C_GrowWindow(WindowPtr w, Point startp, const Rect *rp)
     ClipRect(&GD_BOUNDS(LM(TheGDevice)));
     ClipAbove((WindowPeek)w);
     WINDCALL((WindowPtr)w, wGrow, ptr_to_longint(&r));
-    while(!GetOSEvent(mUpMask, &ev))
+    for(;;)
     {
+        const auto released = GetOSEvent(mUpMask, &ev);
         Point ep = ev.where.get();
         l = PinRect(&pinr, ep);
         ep.v = HiWord(l);
@@ -266,6 +267,8 @@ LONGINT Executor::C_GrowWindow(WindowPtr w, Point startp, const Rect *rp)
             WINDCALL((WindowPtr)w, wGrow, ptr_to_longint(&r));
             p = ep;
         }
+        if(released)
+            break;
         CALLDRAGHOOK();
     }
     WINDCALL((WindowPtr)w, wGrow, ptr_to_longint(&r));

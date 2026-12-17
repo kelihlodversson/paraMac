@@ -9,6 +9,8 @@
 namespace Executor::Ptos
 {
 
+class InputSource;
+
 struct NativeWindow
 {
     int32_t handle;
@@ -43,6 +45,8 @@ public:
     virtual bool destroy(int32_t handle) = 0;
     virtual bool raise(int32_t handle) = 0;
     virtual uint32_t frontWindow() = 0;
+    virtual InputSource* input() { return nullptr; }
+    virtual bool focused(int32_t) { return false; }
     virtual bool lockDisplay() = 0;
     virtual void unlockDisplay() = 0;
 };
@@ -59,6 +63,11 @@ public:
 
     bool present(std::shared_ptr<const WindowFrame> frame) override;
     void retry();
+    InputSource* input() { return system_->input(); }
+    WindowId windowId(uint32_t publicId) const;
+    WindowId focusedWindow() const;
+    bool visible(WindowId id) const;
+    bool activate(WindowId id);
 
 private:
     struct Window

@@ -28,6 +28,7 @@
 #include <base/functions.impl.h>
 #include <base/traps.impl.h>
 #include <vdriver/responsiveness.h>
+#include <wind/windFrontend.h>
 
 using namespace Executor;
 
@@ -136,6 +137,7 @@ void Executor::C_ModalDialog(ModalFilterUPP fp, GUEST<INTEGER> *item) /* IMI-415
         *item = -1;
     else
     {
+        ModalWindowScope modal((WindowPtr)dp);
         idle = (dp->editField == -1) ? 0 : dp->textH;
         if(fp)
             fp2 = fp;
@@ -215,6 +217,7 @@ void Executor::C_ModalDialog(ModalFilterUPP fp, GUEST<INTEGER> *item) /* IMI-415
         *item = -1;
     else
     {
+        ModalWindowScope modal((WindowPtr)dp);
         idle = (dp->editField == -1) ? TEHandle(nullptr) : dp->textH.get();
         if(fp)
             fp2 = fp;

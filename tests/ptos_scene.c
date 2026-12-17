@@ -36,15 +36,39 @@ int main(void)
 {
     char *args[] = {"C:\\PARAMAC.PRG", "--logtraps", "--logtraps-filter=SysBeep",
                     "C:\\WINDOWS.BIN", NULL};
+    char *desktop_args[] = {"C:\\PARA.TOS", "C:\\DESKTOP.PRG", NULL};
     char *env[] = {NULL};
+    char *input_env[] = {"EXECUTOR_WHEEL_DEBUG=1", NULL};
     CUIS_DISPLAY_STATE display;
-    long child, status;
+    long child, status, input, desktop;
     short window, message[8];
     int attempt;
 
     REQUIRE(appl_init() > 0);
     REQUIRE(mt_graf_surface_handle(&aes_global) > 0);
-    REQUIRE((child = Pexecve(100, args[0], args, env)) > 0);
+    input = Fopen("C:\\INPUT.TST", 0);
+    if(input >= 0)
+        REQUIRE(Fclose(input) == 0);
+    desktop = Fopen(desktop_args[0], 0);
+    if(desktop >= 0)
+    {
+        REQUIRE(Fclose(desktop) == 0);
+        REQUIRE((desktop = Pexecve(100, desktop_args[0], desktop_args, env)) > 0);
+        for(attempt = 0; attempt < 400; ++attempt)
+        {
+            /* AES appl_find uses the 0xffff selector for a PROCESS PID. */
+            const short id = appl_find((const char *)(0xffff0000UL | (unsigned short)desktop));
+            short capabilities;
+            if(id > 0 && appl_control(id, APC_INFO, &capabilities) && (capabilities & APCI_HASMBAR))
+                break;
+            REQUIRE(Pwaitpid((short)desktop, 1, NULL) == 0);
+            REQUIRE(Fpoll(NULL, 0, 25) == 0);
+        }
+        REQUIRE(attempt < 400);
+        puts("ParaMac scene: TeraDesk menu ready");
+        fflush(stdout);
+    }
+    REQUIRE((child = Pexecve(100, args[0], args, input >= 0 ? input_env : env)) > 0);
     for(attempt = 0; attempt < 400; ++attempt)
     {
         REQUIRE(cuis_native_call(CUIS_DISPLAY_INFO, (ULONG)&display, 0, 0, 0, 0, 0) == 0);
@@ -60,19 +84,54 @@ int main(void)
     puts("ParaMac scene: GEM ready");
     fflush(stdout);
 
+    short x = -1, y = -1, buttons = 0;
+    int mac_exited = 0;
     for(;;)
     {
-        short events = evnt_multi(MU_MESAG | MU_TIMER, 0,0,0,0,0,0,0,0,0,0,0,0,0,
-                                  message, 50, NULL,NULL,NULL,NULL,NULL,NULL);
+        short key, mx, my, mb, modifiers;
+        const short mask = MU_MESAG | MU_TIMER | (input >= 0 ? MU_KEYBD | MU_BUTTON : 0);
+        short events = evnt_multi(mask, 1,1,!buttons,0,0,0,0,0,0,0,0,0,0,
+                                  message, 50, &mx,&my,&mb,&modifiers,&key,NULL);
         if((events & MU_MESAG) && message[0] == WM_REDRAW)
             REQUIRE(paint(window));
-        status = Pwaitpid((short)child, 1, NULL);
-        if(status)
-            break;
+        if(input >= 0)
+        {
+            if((events & MU_MESAG) && message[0] == WM_TOPPED)
+            {
+                REQUIRE(wind_set_int(window, WF_TOP, 0));
+                puts("ParaMac scene: GEM activated");
+            }
+            if(events & MU_KEYBD)
+            {
+                printf("ParaMac scene: GEM key %d\n", key & 255);
+                if(mac_exited && (key & 255) == 'v')
+                    break;
+            }
+            if(events & MU_BUTTON)
+            {
+                buttons = mb & 1;
+                printf("ParaMac scene: GEM button %d\n", buttons);
+            }
+            if(graf_mkstate(&mx, &my, &mb, &modifiers) && (x != mx || y != my))
+            {
+                x = mx;
+                y = my;
+                printf("ParaMac scene: pointer %d %d\n", x, y);
+            }
+            fflush(stdout);
+        }
+        if(!mac_exited && (status = Pwaitpid((short)child, 1, NULL)))
+        {
+            REQUIRE(status > 0 && (status & 0xffffL) == 0);
+            puts("ParaMac scene: guest exited");
+            fflush(stdout);
+            mac_exited = 1;
+            if(input < 0)
+                break;
+        }
+        if(desktop > 0)
+            REQUIRE(Pwaitpid((short)desktop, 1, NULL) == 0);
     }
-    REQUIRE(status > 0 && (status & 0xffffL) == 0);
-    puts("ParaMac scene: guest exited");
-    fflush(stdout);
     REQUIRE(Fpoll(NULL, 0, 2000) == 0);
     REQUIRE(wind_close(window) && wind_delete(window) && appl_exit());
     puts("ParaMac scene: GEM exited");

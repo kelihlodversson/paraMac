@@ -39,6 +39,7 @@ struct State
     std::map<int32_t, Window> windows;
     int mappings = 0;
     uint32_t front = 0;
+    uint32_t focus = 0;
     int raises = 0;
 };
 
@@ -81,7 +82,7 @@ public:
     bool show(int32_t handle) override
     {
         state.windows.at(handle).visible = true;
-        state.front = publicId(handle);
+        state.focus = state.front = publicId(handle);
         return true;
     }
     bool hide(int32_t handle) override
@@ -92,11 +93,12 @@ public:
     bool destroy(int32_t handle) override { return state.windows.erase(handle) == 1; }
     bool raise(int32_t handle) override
     {
-        state.front = publicId(handle);
+        state.focus = state.front = publicId(handle);
         ++state.raises;
         return true;
     }
     uint32_t frontWindow() override { return state.front; }
+    bool focused(int32_t handle) override { return state.focus == publicId(handle); }
     bool lockDisplay() override
     {
         EXPECT_FALSE(locked);
@@ -238,6 +240,15 @@ TEST_F(PtosSurfacesTest, UpdatesLeaveAForeignFrontWindowInPlace)
     state.front = 999;
     present({first, second});
     EXPECT_EQ(state.front, 999u);
+    EXPECT_EQ(state.raises, 1);
+
+    // A windowless desktop can own keyboard focus with a Mac window
+    // still at the top of the visible window stack.
+    state.front = system->publicId(1);
+    state.focus = 999;
+    present({second, first});
+    EXPECT_EQ(state.front, system->publicId(1));
+    EXPECT_EQ(state.focus, 999u);
     EXPECT_EQ(state.raises, 1);
 }
 

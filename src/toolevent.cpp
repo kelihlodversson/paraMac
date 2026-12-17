@@ -239,6 +239,7 @@ static Boolean doevent(INTEGER em, EventRecord *evt,
     /* We tend to call this routine from various ROMlib modal loops, so this
      * is a good place to check for timer interrupts. */
     syncint_check_interrupt();
+    vdriver->pollInput(true);
 
     if(vdriver->updateMode())
         Executor::gd_vdriver_mode_changed();
@@ -566,6 +567,8 @@ Boolean Executor::C_WaitMouseUp()
 
 void Executor::C_GetKeys(unsigned char *keys)
 {
+    if(vdriver)
+        vdriver->pollInput(false);
     BlockMoveData((Ptr)LM(KeyMap), (Ptr)keys, (Size)sizeof_KeyMap);
 }
 
