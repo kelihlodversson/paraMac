@@ -2,7 +2,7 @@
 
 Build the [host generators and SDK 1.0.7 toolchain](ptos-m1.md) first.
 The CUIS and CDIS headers in the
-[CI-pinned pTOS checkout](https://github.com/kelihlodversson/pTOS/tree/610d684f3b48708aa1cc0b70cb7dd98804f0ae9c)
+[CI-pinned ptOS checkout](https://github.com/kelihlodversson/pTOS/tree/610d684f3b48708aa1cc0b70cb7dd98804f0ae9c)
 provide the bindings until they are packaged in the SDK. Use the same
 revision for the kernel and headers.
 
@@ -17,7 +17,7 @@ cmake --build build/ptos-arm --target executor-ptos executor-headless
 ```
 
 For x32, select `cmake/ptos-x32.cmake` and `/opt/ptos/x86_64`. Put
-`paramac.elf` on a pTOS drive and pass a Macintosh application path
+`paramac.elf` on a ptOS drive and pass a Macintosh application path
 in a desktop session with CDIS scanout enabled. The native executable
 also accepts `--headless`. A build with only `headless` remains the default.
 

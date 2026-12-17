@@ -1,16 +1,16 @@
 # pt-executor / ParaMac
 
-ParaMac is a rootless-first Classic Macintosh application personality for [pTOS](https://github.com/kelihlodversson/pTOS), derived from [Executor 2000](https://github.com/autc04/executor). It aims to run Classic Macintosh applications alongside GEM applications on the same desktop, using CUIS for window management and input and CDIS for composition, while retaining Executor's ROM-free Toolbox implementation and QuickDraw.
+ParaMac is a rootless-first Classic Macintosh application personality for [ptOS](https://github.com/kelihlodversson/pTOS), derived from [Executor 2000](https://github.com/autc04/executor). It aims to run Classic Macintosh applications alongside GEM applications on the same desktop, using CUIS for window management and input and CDIS for composition, while retaining Executor's ROM-free Toolbox implementation and QuickDraw.
 
 ## Project scope
 
-- pTOS is the only supported runtime platform. For Linux, macOS, Windows or other platforms, use the [parent Executor 2000 project](https://github.com/autc04/executor).
+- ptOS is the only supported runtime platform. For Linux, macOS, Windows or other platforms, use the [parent Executor 2000 project](https://github.com/autc04/executor).
 - This is an independently evolving downstream fork. Contributing new features upstream is not a project goal, and maintaining upstream-compatible interfaces or non-pTOS runtime builds is not a requirement.
 - Existing host-specific frontends and dependencies may be simplified or removed as appropriate. Build-host generators and useful host-side tests may remain development tools.
-- Rootless integration is the primary architecture: independent Macintosh windows, retained CDIS backing stores, a shared desktop and menu bar, and one Macintosh application per pTOS process. An enclosing emulator desktop is not required.
-- Macintosh 68k and PowerPC are guest architectures, distinct from supported pTOS host architectures.
+- Rootless integration is the primary architecture: independent Macintosh windows, retained CDIS backing stores, a shared desktop and menu bar, and one Macintosh application per ptOS process. An enclosing emulator desktop is not required.
+- Macintosh 68k and PowerPC are guest architectures, distinct from supported ptOS host architectures.
 
-The pTOS port is planned and under development; inherited Executor functionality is not a claim that the corresponding feature already works on pTOS. See the [implementation roadmap](https://github.com/kelihlodversson/pt-executor/issues) for milestones and report pTOS-specific issues here.
+The ptOS port is planned and under development; inherited Executor functionality is not a claim that the corresponding feature already works on ptOS. See the [implementation roadmap](https://github.com/kelihlodversson/pt-executor/issues) for milestones and report pTOS-specific issues here.
 
 The original Executor project is available at [ctm/executor](https://github.com/ctm/executor). Executor 2000 is maintained separately at [autc04/executor](https://github.com/autc04/executor).
 
@@ -66,13 +66,13 @@ Wolfgang Thaller (https://github.com/autc04) subsequently took over maintenance 
 Building and Running
 --------------------
 
-M1 targets headless pTOS x32 and ARM. CMake defaults to x32 and provides
-`cmake/ptos-arm.cmake` for ARM. Both require pTOS SDK 1.0.7 with its
+M1 targets headless ptOS x32 and ARM. CMake defaults to x32 and provides
+`cmake/ptos-arm.cmake` for ARM. Both require ptOS SDK 1.0.7 with its
 hosted C++20 component. See the
 [M1 build and test workflow](docs/ptos-m1.md) for generator build instructions,
 native ELF builds, and headless tests in QEMU.
 
-On a graphical pTOS session, select the [rootless CUIS/CDIS frontend](docs/ptos-m3.md)
+On a graphical ptOS session, select the [rootless CUIS/CDIS frontend](docs/ptos-m3.md)
 to launch a Macintosh application in native windows.
 
 For existing Executor builds on Linux, macOS or Windows, including Qt, SDL, X11, Wayland and Nix instructions, refer to the [parent project documentation](https://github.com/autc04/executor).

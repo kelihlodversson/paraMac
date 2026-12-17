@@ -79,7 +79,7 @@ endif()
 enable_testing()
 
 if(PARAMAC_PTOS)
-    # The SDK links pt/libc's pthreads by default. CheckPTOS already links a
+    # The SDK links ptLibc's pthreads by default. CheckPTOS already links a
     # native std::thread probe. FindThreads assumes other POSIX pthread APIs.
     add_library(Threads::Threads INTERFACE IMPORTED)
 else()

@@ -30,9 +30,9 @@ runtime or host-test tree for older submodule CMake files.
 
 ## Cross-build
 
-[pTOS SDK 1.0.7](https://github.com/kelihlodversson/pTOS-toolchain/releases/tag/v1.0.7)
+[ptOS SDK 1.0.7](https://github.com/kelihlodversson/pTOS-toolchain/releases/tag/v1.0.7)
 is the baseline for both targets. It uses GCC 16.2.0, GNU Binutils 2.45
-and pt/libc. The hosted C++ component supplies static libstdc++, libsupc++
+and ptLibc. The hosted C++ component supplies static libstdc++, libsupc++
 and libm. The SDK provides native threads and TLS, monotonic timing,
 `std::filesystem` integration, and libc signal and interval-timer interfaces.
 
@@ -54,7 +54,7 @@ cmake --build build/ptos-arm --parallel
 
 For x32, use `build/ptos-x32`, `cmake/ptos-x32.cmake`, and the x32 SDK prefix
 from the table. The prefix can be omitted when both target drivers are on
-`PATH`. CMake verifies the pTOS ABI and links its C++20 probe using exceptions,
+`PATH`. CMake verifies the ptOS ABI and links its C++20 probe using exceptions,
 threads, TLS, a monotonic clock, filesystem operations, and signal and timer
 calls. It searches the compiler's sysroot and any target dependency prefixes
 supplied via `CMAKE_FIND_ROOT_PATH`. The output is `paramac.elf` in the selected
@@ -66,10 +66,10 @@ build directory.
 | --- | --- |
 | C++20 / startup | The SDK's ELF vector entry calls a C-linkage `main`. ARM builds include unwind tables for syn68k's C frames so `ExitToShell` can return through generated trap dispatch. On x32, ParaMac links libm ahead of libstdc++ and uses sine divided by cosine for the SANE tangent call while SDK 1.0.7 lacks libm's internal `tanl` routine. |
 | Threads and timers | The initial thread drives the headless emulator. `ITIMER_REAL` and `SIGALRM` wake the guest's Time Manager during `Delay`. Thread-directed wakeups for future frontends remain separate work. |
-| Guest memory | Both targets use the 32-bit guest address translation. The hosted fault diagnostics require `SA_SIGINFO` and `sigaltstack`, which remain unavailable on pTOS. |
+| Guest memory | Both targets use the 32-bit guest address translation. The hosted fault diagnostics require `SA_SIGINFO` and `sigaltstack`, which remain unavailable on ptOS. |
 | Filesystem | ParaMac mounts native drive roots and opens MacBinary applications through the LocalVolume File Manager. HFS writeback uses `Fsync` and LocalVolume fork resizing requires filesystem support for MiNT `FTRUNCATE`. |
-| Hosted subsystems | The headless renderer supplies a memory framebuffer. Native serial, MacTCP and printer spooling require pTOS adapters. |
-| Persistent file IDs | `PARAMAC_ENABLE_LMDB=OFF` uses session-only IDs for LocalVolume and is the pTOS default. HFS stores CNIDs in its catalog independently. Use a persistent backend with LocalVolume for workloads that reopen aliases or file-ID references across launches. An LMDB port needs its file mapping, locking, and durability primitives. |
+| Hosted subsystems | The headless renderer supplies a memory framebuffer. Native serial, MacTCP and printer spooling require ptOS adapters. |
+| Persistent file IDs | `PARAMAC_ENABLE_LMDB=OFF` uses session-only IDs for LocalVolume and is the ptOS default. HFS stores CNIDs in its catalog independently. Use a persistent backend with LocalVolume for workloads that reopen aliases or file-ID references across launches. An LMDB port needs its file mapping, locking, and durability primitives. |
 
 Both guest CPU cores stay enabled in M1. syn68k uses its portable interpreter
 and its existing `SYN68K_NONDIRECT` switch. `TWENTYFOUR` selects 24-bit guest
@@ -98,7 +98,7 @@ The [QEMU test runner](../tests/ptos_headless.py) builds a writable FAT disk
 with the native ELF, a test launcher and the fixture. The launcher checks
 the three guest traps in order, exit status 0, and a return to the native
 caller. It also checks missing, non-application and damaged input. Use a
-[CI-pinned pTOS kernel with native ELF vector entry and SIGALRM](https://github.com/kelihlodversson/pTOS/tree/610d684f3b48708aa1cc0b70cb7dd98804f0ae9c).
+[CI-pinned ptOS kernel with native ELF vector entry and SIGALRM](https://github.com/kelihlodversson/pTOS/tree/610d684f3b48708aa1cc0b70cb7dd98804f0ae9c).
 
 For regression coverage during the port, the host test runs the same fixture
 and checks successful and rejected launches. The test driver needs Python 3.
@@ -142,4 +142,4 @@ python3 tests/ptos_headless.py "$target" "$sdk_prefix" /path/to/ptos-kernel \
 | LMDB and lmdbxx | OpenLDAP Public License and Unlicense respectively. See `lmdb/libraries/liblmdb/LICENSE` and `lmdbxx/UNLICENSE`. |
 | Standalone Asio, nlohmann/json and libpng | The optional control tools use Asio (BSL-1.0) and nlohmann/json (MIT). The MCP client also uses libpng under the PNG Reference Library license. |
 | CMakeRC, GoogleTest | MIT and BSD-3-Clause respectively in their submodules. GoogleTest is used by host tests. |
-| GCC runtime, pt/libc and libm | The SDK carries the GCC Runtime Library Exception and pt/libc's LGPL-2.1-or-later license. The hosted C++ component also includes Newlib's math library and its license notices. See the [SDK packaging guide](https://github.com/kelihlodversson/pTOS-toolchain/blob/v1.0.7/packaging/README.md) and [pinned pt/libc source](https://github.com/kelihlodversson/pt-libc/tree/2837d06e2ba6cc73e05b9e8f665c309b75bcf9df). |
+| GCC runtime, ptLibc and libm | The SDK carries the GCC Runtime Library Exception and ptLibc's LGPL-2.1-or-later license. The hosted C++ component also includes Newlib's math library and its license notices. See the [SDK packaging guide](https://github.com/kelihlodversson/pTOS-toolchain/blob/v1.0.7/packaging/README.md) and [pinned ptLibc source](https://github.com/kelihlodversson/ptLibc/tree/2837d06e2ba6cc73e05b9e8f665c309b75bcf9df). |
