@@ -35,31 +35,6 @@ WindowRect enclosing(const WindowRegion& shape)
     return bounds;
 }
 
-WindowRegion subtract(WindowRegion region, const WindowRegion& occluders)
-{
-    for(auto above : occluders)
-    {
-        WindowRegion remainder;
-        for(auto rect : region)
-        {
-            const auto overlap = intersection(rect, above);
-            if(!valid(overlap))
-            {
-                remainder.push_back(rect);
-                continue;
-            }
-            for(auto part : {WindowRect{rect.top, rect.left, overlap.top, rect.right},
-                             WindowRect{overlap.bottom, rect.left, rect.bottom, rect.right},
-                             WindowRect{overlap.top, rect.left, overlap.bottom, overlap.left},
-                             WindowRect{overlap.top, overlap.right, overlap.bottom, rect.right}})
-                if(valid(part))
-                    remainder.push_back(part);
-        }
-        region = std::move(remainder);
-    }
-    return region;
-}
-
 std::optional<SurfaceLayout> layoutFor(WindowRect bounds)
 {
     const auto width = int64_t(bounds.right) - bounds.left;
@@ -93,12 +68,6 @@ RetainedWindows::~RetainedWindows()
     for(const auto& [id, window] : windows_)
         if(window.native)
             system_->destroy(window.native->handle);
-}
-
-void RetainedWindows::setScreen(WindowRect screen)
-{
-    screen_ = screen;
-    pending_ = bool(frame_);
 }
 
 bool RetainedWindows::present(std::shared_ptr<const WindowFrame> frame)
@@ -149,35 +118,24 @@ void RetainedWindows::update()
         ++it;
     }
 
-    struct PaintWindow
+    WindowId newFront = 0;
+    for(auto it = surfaces.rbegin(); it != surfaces.rend(); ++it)
     {
-        const WindowSurface& surface;
-        WindowRegion visible;
-    };
-    std::vector<PaintWindow> work;
-    WindowRegion covering;
-    for(const auto& surface : surfaces)
-    {
-        if(!surface.visible)
+        const auto& surface = *it;
+        if(!surface.visible || !isWindow(surface.role) || surface.structure.empty())
             continue;
-        if(isWindow(surface.role) && !surface.structure.empty())
-            work.push_back({surface, subtract(surface.structure, covering)});
-        covering.insert(covering.end(), surface.structure.begin(), surface.structure.end());
-    }
-    for(auto it = work.rbegin(); it != work.rend(); ++it)
-    {
-        const auto& [surface, visible] = *it;
+        newFront = surface.id;
         auto& window = windows_[surface.id];
         const auto damage = std::ranges::find(frame_->damage, surface.id, &WindowDamage::id);
         const WindowRegion empty;
-        const auto& dirty = fullRefresh ? visible : (damage != frame_->damage.end() ? damage->region : empty);
-        if(!synchronize(surface, window, visible, dirty))
+        const auto& dirty = fullRefresh ? surface.structure
+            : (damage != frame_->damage.end() ? damage->region : empty);
+        if(!synchronize(surface, window, dirty))
             pending_ = true;
     }
 
     // SHOW places new windows at the front. For an existing window, raise it
     // only when our previous front still owns the global front position.
-    const WindowId newFront = work.empty() ? 0 : work.front().surface.id;
     if(newFront && front_ && newFront != front_)
     {
         const auto previous = windows_.find(front_);
@@ -193,8 +151,7 @@ void RetainedWindows::update()
     front_ = newFront;
 }
 
-bool RetainedWindows::synchronize(const WindowSurface& surface, Window& window,
-                                  const WindowRegion& visible, const WindowRegion& damage)
+bool RetainedWindows::synchronize(const WindowSurface& surface, Window& window, const WindowRegion& damage)
 {
     const auto bounds = enclosing(surface.structure);
     const auto layout = layoutFor(bounds);
@@ -216,7 +173,7 @@ bool RetainedWindows::synchronize(const WindowSurface& surface, Window& window,
                 std::memcpy(backing->pixels + size_t(y) * layout->stride,
                             old.pixels + size_t(y) * old.layout.stride, bytes);
         }
-        paint(*backing, bounds, visible, visible);
+        paint(surface, *backing, bounds, surface.structure);
         if(!replace(window, std::move(backing), bounds))
             return false;
     }
@@ -226,7 +183,7 @@ bool RetainedWindows::synchronize(const WindowSurface& surface, Window& window,
         if(moved && !system_->configure(window.native->handle, bounds))
             return false;
         window.bounds = bounds;
-        paint(*window.backing, bounds, visible, moved || !window.visible ? visible : damage);
+        paint(surface, *window.backing, bounds, !window.visible ? surface.structure : damage);
     }
     if(!window.visible)
     {
@@ -272,14 +229,14 @@ bool RetainedWindows::replace(Window& window, std::unique_ptr<Mapping> backing, 
     return true;
 }
 
-void RetainedWindows::paint(Mapping& backing, WindowRect bounds, const WindowRegion& visible,
+void RetainedWindows::paint(const WindowSurface& surface, Mapping& backing, WindowRect bounds,
                             const WindowRegion& damage)
 {
+    const auto& shape = surface.structure;
     const auto copy = [&](WindowRect rect) {
-        rect = intersection(rect, screen_);
         if(!valid(rect))
             return;
-        readPixels_(rect, pixels_);
+        readPixels_(surface.id, rect, pixels_);
         const auto width = rect.right - rect.left;
         const auto height = rect.bottom - rect.top;
         if(pixels_.size() != size_t(width) * height)
@@ -298,9 +255,9 @@ void RetainedWindows::paint(Mapping& backing, WindowRect bounds, const WindowReg
             }
         }
     };
-    for(auto clip : visible)
+    for(auto clip : shape)
     {
-        if(&visible == &damage)
+        if(&shape == &damage)
             copy(clip);
         else
             for(auto area : damage)

@@ -13,6 +13,7 @@
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
 #include <wind/windFrontend.h>
+#include <quickdraw/windowRaster.h>
 
 using namespace Executor;
 
@@ -29,7 +30,8 @@ void Executor::C_SetWTitle(WindowPtr w, ConstStringPtr t)
     if(WINDOW_VISIBLE(w))
     {
         SetClip(WINDOW_STRUCT_REGION(w));
-        ClipAbove((WindowPeek)w);
+        if(!windowRastersEnabled())
+            ClipAbove((WindowPeek)w);
         WINDCALL(w, wDraw, 0);
     }
 }
@@ -68,7 +70,8 @@ void Executor::C_HiliteWindow(WindowPtr w, Boolean flag)
         return;
     ThePortGuard guard(wmgr_port);
     SetClip(WINDOW_STRUCT_REGION(w));
-    ClipAbove((WindowPeek)w);
+    if(!windowRastersEnabled())
+        ClipAbove((WindowPeek)w);
     if(flag && !WINDOW_HILITED(w))
     {
         WINDOW_HILITED(w) = true;
@@ -161,8 +164,16 @@ void Executor::C_ShowHide(WindowPtr w, Boolean flag)
         SetClip(WINDOW_STRUCT_REGION(w));
         ClipAbove((WindowPeek)w);
         CalcVisBehind((WindowPeek)w, PORT_CLIP_REGION(wmgr_port));
+        if(windowRastersEnabled())
+            SetClip(WINDOW_STRUCT_REGION(w));
         WINDCALL(w, wDraw, 0);
         CopyRgn(WINDOW_CONT_REGION(w), WINDOW_UPDATE_REGION(w));
+
+        if(hasWindowRaster(w))
+        {
+            ROMlib_rootless_update();
+            return;
+        }
 
         aux_w = *lookup_aux_win(w);
         w_ctab = (*aux_w)->awCTable;
@@ -321,7 +332,8 @@ void Executor::C_SendBehind(WindowPtr w, WindowPtr behind)
     {
         ThePortGuard guard(w);
         r = (*PORT_VIS_REGION(w))->rgnBBox;
-        EraseRect(&r); /* ick! The bad Mac made me do it */
+        if(!hasWindowRaster(w))
+            EraseRect(&r); /* ick! The bad Mac made me do it */
         InvalRect(&r);
     }
 #endif /* 0 */
@@ -345,7 +357,8 @@ void Executor::C_DrawGrowIcon(WindowPtr w)
         OffsetRgn(PORT_CLIP_REGION(qdGlobals().thePort),
                   -PORT_BOUNDS(w).left,
                   -PORT_BOUNDS(w).top);
-        ClipAbove((WindowPeek)w);
+        if(!windowRastersEnabled())
+            ClipAbove((WindowPeek)w);
         WINDCALL(w, wDrawGIcon, 0);
     }
 }

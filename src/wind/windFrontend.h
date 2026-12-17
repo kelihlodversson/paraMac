@@ -25,6 +25,8 @@ void resetWindowFrontend(bool windowManagerReady = false) noexcept;
 void windowFrontendCreated(WindowPeek window, INTEGER procId) noexcept;
 void windowFrontendClosed(WindowPtr window) noexcept;
 void windowFrontendDamage(WindowRect rect) noexcept;
+void flushWindowFrontend() noexcept;
+void readWindowFrontendPixels(WindowId id, WindowRect rect, std::vector<uint32_t>& pixels);
 void windowFrontendOpenMenu(Rect bounds) noexcept;
 void windowFrontendCloseMenu() noexcept;
 void windowFrontendDragOutline(RgnHandle outline) noexcept;

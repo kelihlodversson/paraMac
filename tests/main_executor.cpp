@@ -46,7 +46,7 @@ class MockVDriver : public VideoDriver
     virtual bool setMode(int width, int height, int bpp,
                                 bool grayscale_p) override
     {
-        framebuffer_ = Framebuffer(512, 342, 1);
+        framebuffer_ = Framebuffer(width ? width : 512, height ? height : 342, bpp ? bpp : 1);
         return true;
     }
 

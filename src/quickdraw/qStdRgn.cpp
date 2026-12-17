@@ -23,6 +23,9 @@
 #include <quickdraw/srcblt.h>
 #include <vdriver/dirtyrect.h>
 
+#include <quickdraw/windowRaster.h>
+#include <wind/windFrontend.h>
+
 using namespace Executor;
 
 void Executor::ROMlib_blt_rgn_update_dirty_rect(RgnHandle rh,
@@ -81,7 +84,7 @@ void Executor::ROMlib_blt_rgn_update_dirty_rect(RgnHandle rh,
 
             dst_rgb_spec = pixmap_rgb_spec(dst_pm);
             ROMlib_fg_bk(nullptr, nullptr, &fg_rgb, &bk_rgb, dst_rgb_spec,
-                         active_screen_addr_p(dst_pm), bpp <= 8);
+                         active_screen_addr_p(dst_pm) || isWindowRaster(dst_pm), bpp <= 8);
 
             AVERAGE_COLOR(&fg_rgb, &bk_rgb, 0x8000, &fg_rgb);
 
@@ -204,6 +207,8 @@ void Executor::ROMlib_blt_rgn_update_dirty_rect(RgnHandle rh,
         dirty_rect_accrue(r->top - dst_top, r->left - dst_left,
                           r->bottom - dst_top, r->right - dst_left);
     }
+    else
+        damageWindowRaster(*dst_pm, RGN_BBOX(rh));
 
     TEMP_ALLOC_FREE(temp_alloc_space);
 }
@@ -319,12 +324,21 @@ blt_pattern_to_bitmap_simple_mode(RgnHandle rh, INTEGER mode,
     }
 
     dst_pixmap.bounds = dst->bounds;
-    dst_top = dst_pixmap.bounds.top;
-    dst_left = dst_pixmap.bounds.left;
+    PixMap local;
+    PixMap* target = redirectWindowPixmap(&dst_pixmap, dst, local);
+    if(target == &local)
+    {
+        clipWindowRaster(rh, local);
+        if(EmptyRgn(rh))
+            return;
+        screen_dst_p = false;
+    }
+    dst_top = target->bounds.top;
+    dst_left = target->bounds.left;
 
     /* Actually do the blt. */
     xdblt_pattern(rh, mode, -dst_left, -dst_top, src,
-                  &dst_pixmap, fg_pixel, bk_pixel);
+                  target, fg_pixel, bk_pixel);
 
     /* Update the real screen as appropriate. */
     if(screen_dst_p)
@@ -333,6 +347,8 @@ blt_pattern_to_bitmap_simple_mode(RgnHandle rh, INTEGER mode,
         dirty_rect_accrue(r->top - dst_top, r->left - dst_left,
                           r->bottom - dst_top, r->right - dst_left);
     }
+    else
+        damageWindowRaster(*target, RGN_BBOX(rh));
 }
 
 static void
@@ -341,13 +357,20 @@ blt_pixpat_to_pixmap_simple_mode(RgnHandle rh, INTEGER mode,
 {
     bool screen_dst_p;
     int dst_top, dst_left;
+    PixMap local{};
 
     {
         HLockGuard guard1(srch), guard2(dsth);
         PixPat *src = *srch;
-        PixMap *dst = *dsth;
+        PixMap *dst = redirectWindowPixmap(*dsth, nullptr, local);
         GrafPtr the_port = qdGlobals().thePort;
 
+        if(dst == &local)
+        {
+            clipWindowRaster(rh, local);
+            if(EmptyRgn(rh))
+                return;
+        }
         screen_dst_p = active_screen_addr_p(dst);
 
         dst_top = dst->bounds.top;
@@ -435,6 +458,8 @@ blt_pixpat_to_pixmap_simple_mode(RgnHandle rh, INTEGER mode,
         dirty_rect_accrue(r->top - dst_top, r->left - dst_left,
                           r->bottom - dst_top, r->right - dst_left);
     }
+    else if(local.baseAddr)
+        damageWindowRaster(local, RGN_BBOX(rh));
 }
 
 static void
@@ -443,6 +468,15 @@ blt_fancy_pat_mode_to_pixmap(RgnHandle rh, int mode,
                              Pattern *pattern, /* valid iff !pixpat_handle */
                              PixMap *pixmap)
 {
+    PixMap local{};
+    PixMap* mapped = redirectWindowPixmap(pixmap, nullptr, local);
+    if(mapped == &local)
+    {
+        clipWindowRaster(rh, local);
+        if(EmptyRgn(rh))
+            return;
+        pixmap = mapped;
+    }
     PixMap converted_pm;
     PixMap pattern_pm;
     Rect bbox;
@@ -501,7 +535,7 @@ blt_fancy_pat_mode_to_pixmap(RgnHandle rh, int mode,
 
         ROMlib_fg_bk(&fg_pixel, &bk_pixel, nullptr, nullptr,
                      pixmap_rgb_spec(pixmap),
-                     active_screen_addr_p(pixmap), false);
+                     active_screen_addr_p(pixmap) || pixmap == &local, false);
 
         /* Tile the pixel values out to 32 bpp. */
         tiled_fg_pixel = ((fg_pixel & ROMlib_pixel_size_mask[log2_bpp])
@@ -600,6 +634,8 @@ blt_fancy_pat_mode_to_pixmap(RgnHandle rh, int mode,
     xdata_free(xh);
 
     TEMP_ALLOC_FREE(temp_alloc_space);
+    if(pixmap == &local)
+        damageWindowRaster(local, RGN_BBOX(rh));
 }
 
 /* Returns the actual bpp to be used for the destination. */
@@ -651,6 +687,7 @@ Executor::ROMlib_blt_pn(RgnHandle rh, INTEGER mode)
 
 void Executor::C_StdRgn(GrafVerb verb, RgnHandle rgn)
 {
+    WindowUpdateScope update;
     RgnHandle rh;
     Rect r;
 

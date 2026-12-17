@@ -4,6 +4,7 @@
 #include <wind/windFrontend.h>
 #include <quickdraw/cquick.h>
 #include <quickdraw/region.h>
+#include <quickdraw/windowRaster.h>
 #include <util/macstrings.h>
 #include <vdriver/dirtyrect.h>
 
@@ -148,7 +149,13 @@ void publish() noexcept
                 frame->surfaces.push_back(rectangularSurface(menuBarId, WindowRole::menuBar, bar));
             }
             for(WindowPeek w = LM(WindowList); w; w = WINDOW_NEXT_WINDOW(w))
-                frame->surfaces.push_back(snapshotWindow(w));
+            {
+                auto surface = snapshotWindow(w);
+                if(surface.visible)
+                    if(auto damage = takeWindowRasterDamage((WindowPtr)w))
+                        frame->damage.push_back({surface.id, {*damage}});
+                frame->surfaces.push_back(std::move(surface));
+            }
         }
 
         const auto changed = screenDamage.getAndClear();
@@ -211,6 +218,7 @@ WindowUpdateScope::~WindowUpdateScope()
 
 void resetWindowFrontend(bool ready) noexcept
 {
+    resetWindowRasters();
     identities.clear();
     menus.clear();
     dragOutline.reset();
@@ -242,10 +250,23 @@ void windowFrontendClosed(WindowPtr window) noexcept
 
 void windowFrontendDamage(WindowRect rect) noexcept
 {
-    if(!frontend || !windowManagerReady)
+    if(!frontend || !windowManagerReady || windowRastersEnabled())
         return;
     screenDamage.add(rect.top, rect.left, rect.bottom, rect.right);
     publish();
+}
+
+void flushWindowFrontend() noexcept
+{
+    publish();
+}
+
+void readWindowFrontendPixels(WindowId id, WindowRect rect, std::vector<uint32_t>& pixels)
+{
+    const auto it = std::ranges::find_if(identities, [id](const auto& entry) {
+        return entry.second.id == id;
+    });
+    readWindowRaster(it == identities.end() ? nullptr : (WindowPtr)it->first, rect, pixels);
 }
 
 void windowFrontendOpenMenu(Rect bounds) noexcept

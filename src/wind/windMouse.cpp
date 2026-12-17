@@ -14,6 +14,7 @@
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
 #include <wind/windFrontend.h>
+#include <quickdraw/windowRaster.h>
 #include <menu/menu.h>
 
 using namespace Executor;
@@ -162,9 +163,11 @@ void Executor::C_ZoomWindow(WindowPtr wp, INTEGER part,
         SetPort(wmgr_port);
 #endif /* THEPORTNEEDNTBEWMGRPORT */
         SetClip(WINDOW_STRUCT_REGION(wp));
-        ClipAbove((WindowPeek)wp);
+        if(!windowRastersEnabled())
+            ClipAbove((WindowPeek)wp);
         WINDCALL((WindowPtr)wp, wDraw, 0);
-        EraseRgn(WINDOW_CONT_REGION(wp));
+        if(!hasWindowRaster(wp))
+            EraseRgn(WINDOW_CONT_REGION(wp));
         CopyRgn(WINDOW_CONT_REGION(wp), WINDOW_UPDATE_REGION(wp));
 #if !defined(THEPORTNEEDNTBEWMGRPORT)
         SetPort(gp);

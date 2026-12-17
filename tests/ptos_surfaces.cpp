@@ -137,10 +137,9 @@ protected:
         auto backend = std::make_unique<TestSystem>(state);
         system = backend.get();
         retained = std::make_unique<RetainedWindows>(std::move(backend),
-            [this](WindowRect rect, std::vector<uint32_t>& out) {
+            [this](WindowId, WindowRect rect, std::vector<uint32_t>& out) {
                 out.assign((rect.right - rect.left) * (rect.bottom - rect.top), colour);
             });
-        retained->setScreen({0, 0, 60, 60});
     }
 
     void present(std::vector<WindowSurface> windows, std::vector<WindowDamage> damage = {})
@@ -167,7 +166,7 @@ TEST_F(PtosSurfacesTest, RetainsIndependentWindowsAndWritesPaddedBgrxRows)
     ASSERT_EQ(state.mappings, 2);
     EXPECT_EQ(pixel(*state.windows.at(1).mapping, 1, 1),
               (std::array<uint8_t, 4>{0x80,0xff,0,0}));
-    EXPECT_EQ(pixel(*backMapping, 6, 6), (std::array<uint8_t, 4>{0x56,0x34,0x12,0}));
+    EXPECT_EQ(pixel(*backMapping, 6, 6), (std::array<uint8_t, 4>{0x80,0xff,0,0}));
     EXPECT_EQ(pixel(*backMapping, 2, 2), (std::array<uint8_t, 4>{0x80,0xff,0,0}));
 
     auto hidden = front;

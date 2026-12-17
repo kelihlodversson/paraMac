@@ -15,6 +15,7 @@
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
 #include <wind/windFrontend.h>
+#include <quickdraw/windowRaster.h>
 #include <rsys/hook.h>
 #include <MemoryMgr.h>
 
@@ -310,7 +311,7 @@ void Executor::C_PaintOne(WindowPeek w, RgnHandle clobbered)
                              WINDOW_UPDATE_REGION(w));
                 /* erase the region with the window's background
 		      color and pattern */
-                if(LM(PaintWhite))
+                if(LM(PaintWhite) && !hasWindowRaster((WindowPtr)w))
                 {
                     RGBColor *window_colors;
 
@@ -439,7 +440,8 @@ void Executor::C_DrawNew(WindowPeek w, Boolean flag)
 
     ThePortGuard guard(wmgr_port);
     SetClip(WINDOW_STRUCT_REGION(w));
-    ClipAbove(w);
+    if(!windowRastersEnabled())
+        ClipAbove(w);
     WINDCALL((WindowPtr)w, wDraw, 0);
     PaintBehind(w, r2);
     CalcVisBehind(w, r2);
@@ -552,6 +554,7 @@ int32_t Executor::ROMlib_windcall(WindowPtr wind, int16_t mess, int32_t param)
 
     ROMlib_hook(wind_wdefnumber);
     HLockGuard guard(defproc);
+    WindowRasterScope raster(mess == wDraw || mess == wDrawGIcon ? wind : nullptr);
     retval = wp(var(wind), wind, mess, param);
 
 #if defined EVIL_ILLUSTRATOR_7_HACK
@@ -559,6 +562,9 @@ int32_t Executor::ROMlib_windcall(WindowPtr wind, int16_t mess, int32_t param)
 #endif
 
     if(mess == wCalcRgns)
+    {
         wind->portBits.bounds = saverect;
+        updateWindowRaster(wind);
+    }
     return retval;
 }

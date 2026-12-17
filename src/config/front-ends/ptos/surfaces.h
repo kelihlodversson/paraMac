@@ -52,13 +52,12 @@ std::unique_ptr<WindowSystem> openWindowSystem(WindowRect& display);
 class RetainedWindows final : public WindowFrontend
 {
 public:
-    using ReadPixels = std::function<void(WindowRect, std::vector<uint32_t>&)>;
+    using ReadPixels = std::function<void(WindowId, WindowRect, std::vector<uint32_t>&)>;
 
     RetainedWindows(std::unique_ptr<WindowSystem> system, ReadPixels readPixels);
     ~RetainedWindows() override;
 
     bool present(std::shared_ptr<const WindowFrame> frame) override;
-    void setScreen(WindowRect screen);
     void retry();
 
 private:
@@ -71,17 +70,15 @@ private:
     };
 
     void update();
-    bool synchronize(const WindowSurface& surface, Window& window, const WindowRegion& visible,
-                     const WindowRegion& damage);
+    bool synchronize(const WindowSurface& surface, Window& window, const WindowRegion& damage);
     bool replace(Window& window, std::unique_ptr<Mapping> backing, WindowRect bounds);
-    void paint(Mapping& backing, WindowRect bounds, const WindowRegion& visible,
+    void paint(const WindowSurface& surface, Mapping& backing, WindowRect bounds,
                const WindowRegion& damage);
 
     std::unique_ptr<WindowSystem> system_;
     ReadPixels readPixels_;
     std::map<WindowId, Window> windows_;
     std::shared_ptr<const WindowFrame> frame_;
-    WindowRect screen_ = {};
     std::vector<uint32_t> pixels_;
     WindowId front_ = 0;
     bool pending_ = false;

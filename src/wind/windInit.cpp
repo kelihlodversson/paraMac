@@ -23,6 +23,7 @@
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
 #include <wind/windFrontend.h>
+#include <quickdraw/windowRaster.h>
 #include <menu/menu.h>
 #include <res/resource.h>
 #include <error/system_error.h>
@@ -395,11 +396,13 @@ ROMlib_new_window_common(WindowPeek w,
         ThePortGuard guard(wmgr_port);
         WINDCALL((WindowPtr)w, wCalcRgns, 0);
         SetClip(WINDOW_STRUCT_REGION(w));
-        ClipAbove(w);
+        if(!windowRastersEnabled())
+            ClipAbove(w);
         PenPat(&qdGlobals().black);
         WINDCALL((WindowPtr)w, wDraw, 0);
         CalcVis(w);
-        EraseRgn(WINDOW_CONT_REGION(w));
+        if(!hasWindowRaster((WindowPtr)w))
+            EraseRgn(WINDOW_CONT_REGION(w));
         CopyRgn(WINDOW_CONT_REGION(w), WINDOW_UPDATE_REGION(w));
         if(WINDOW_NEXT_WINDOW(w))
             CalcVisBehind(WINDOW_NEXT_WINDOW(w), WINDOW_STRUCT_REGION(w));
@@ -583,6 +586,7 @@ void Executor::C_CloseWindow(WindowPtr w)
     }
 
     windowFrontendClosed(w);
+    closeWindowRaster(w);
 
     /* notify the palette manager this window has been deleted */
     pm_window_closed(w);

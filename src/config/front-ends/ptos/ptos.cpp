@@ -1,5 +1,8 @@
 #include "ptos.h"
 
+#include <quickdraw/windowRaster.h>
+#include <wind/windFrontend.h>
+
 #include <algorithm>
 
 namespace Executor
@@ -12,16 +15,13 @@ bool PtosVideoDriver::setMode(int width, int height, int bpp, bool grayscale)
         auto system = Ptos::openWindowSystem(display_);
         if(!system)
             return false;
-        windows_ = std::make_shared<Ptos::RetainedWindows>(std::move(system),
-            [this](WindowRect rect, std::vector<uint32_t>& pixels) {
-                captureARGB(Rect{int16_t(rect.top), int16_t(rect.left),
-                                 int16_t(rect.bottom), int16_t(rect.right)}, pixels);
-            });
+        windows_ = std::make_shared<Ptos::RetainedWindows>(std::move(system), readWindowFrontendPixels);
+        enableWindowRasters(true);
         setWindowFrontend(windows_);
     }
 
-    // QuickDraw still uses screen coordinates and a guest-only pixel store.
-    // The host display is driven exclusively by the per-window mappings.
+    // Keep a guest screen bitmap for the Window Manager's coordinate system.
+    // CDIS reads the converted contents of the independent window rasters.
     if(!width)
         width = this->width() ? this->width() : std::min(display_.right, 4095);
     if(!height)
@@ -32,7 +32,6 @@ bool PtosVideoDriver::setMode(int width, int height, int bpp, bool grayscale)
         return false;
     framebuffer_ = Framebuffer(width, height, bpp);
     framebuffer_.grayscale = grayscale;
-    windows_->setScreen({0, 0, height, width});
     return true;
 }
 
@@ -45,6 +44,7 @@ void PtosVideoDriver::endEventLoop()
 {
     setWindowFrontend(nullptr);
     windows_.reset();
+    enableWindowRasters(false);
 }
 
 }

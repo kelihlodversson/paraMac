@@ -630,6 +630,7 @@ extern RGBColor *ROMlib_qd_color_to_rgb(LONGINT);
 
 extern void gd_vdriver_mode_changed();
 extern void gd_update_colors();
+extern uint32_t ROMlib_search_proc(RGBColor *rgb);
 extern void ROMlib_InitGWorlds(void);
 extern void ROMlib_InitGDevices(int width, int height, int bpp, bool grayscale);
 extern void ResetToInitialDepth();

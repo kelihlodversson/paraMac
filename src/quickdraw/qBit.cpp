@@ -13,6 +13,7 @@
 #include <quickdraw/cquick.h>
 #include <quickdraw/stdbits.h>
 #include <quickdraw/picture.h>
+#include <quickdraw/windowRaster.h>
 #include <mman/mman.h>
 
 using namespace Executor;
@@ -41,6 +42,9 @@ void Executor::C_CopyBits(BitMap *src_bitmap, BitMap *dst_bitmap,
                && !memcmp(dst_bitmap,
                           *CPORT_PIXMAP(theCPort),
                           sizeof(BitMap))));
+    if(const auto destination = windowRasterPortForBitmap(dst_bitmap))
+        dst_is_theport_p = destination == qdGlobals().thePort;
+
     if(dst_is_theport_p)
     {
         if(!CGrafPort_p(qdGlobals().thePort) && mode >= blend)

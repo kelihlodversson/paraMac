@@ -42,6 +42,7 @@ set(NATIVE_TEST_SOURCES
         localvolume_macbinary.cpp
         responsiveness.cpp
         windowfrontend.cpp
+        window_raster.cpp
         ptos_surfaces.cpp
         ../src/config/front-ends/ptos/surfaces.cpp
         # ItemCache CNID policy, using the in-memory backend and public APIs.

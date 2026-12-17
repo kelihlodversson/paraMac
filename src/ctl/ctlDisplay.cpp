@@ -11,6 +11,8 @@
 #include <ctl/ctl.h>
 #include <wind/wind.h>
 
+#include <wind/windFrontend.h>
+
 using namespace Executor;
 
 void Executor::C_SetControlTitle(ControlHandle c, ConstStringPtr t) /* IMI-321 */
@@ -132,6 +134,7 @@ void Executor::C_HiliteControl(ControlHandle c, INTEGER state) /* IMI-322 */
 
 void Executor::C_DrawControls(WindowPtr w) /* IMI-322 */
 {
+    WindowUpdateScope update;
     ControlHandle c;
 
     if(!ROMlib_emptyvis)

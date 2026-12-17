@@ -16,6 +16,7 @@
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
 #include <wind/windFrontend.h>
+#include <quickdraw/windowRaster.h>
 
 #include <algorithm>
 
@@ -114,6 +115,7 @@ void Executor::C_MoveWindow(WindowPtr wp, INTEGER h, INTEGER v, Boolean front)
 	 * either side of the framebuffer we can eat flaming death for
 	 * just looking at it.  This appears to happen under NT4.0.
 	 */
+        if(!windowRastersEnabled())
         {
             Rect srcr, dstr;
 
@@ -126,9 +128,10 @@ void Executor::C_MoveWindow(WindowPtr wp, INTEGER h, INTEGER v, Boolean front)
             CopyBits(wrapper, wrapper, &srcr, &dstr, srcCopy, movepart);
         }
 #else
-        CopyBits(wrapper, wrapper,
-                 &(*WINDOW_STRUCT_REGION(w))->rgnBBox, &r,
-                 srcCopy, movepart);
+        if(!windowRastersEnabled())
+            CopyBits(wrapper, wrapper,
+                     &(*WINDOW_STRUCT_REGION(w))->rgnBBox, &r,
+                     srcCopy, movepart);
 #endif
     }
     OffsetRgn(WINDOW_STRUCT_REGION(w), h, v);
