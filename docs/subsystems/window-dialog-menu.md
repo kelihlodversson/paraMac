@@ -38,7 +38,7 @@ a window need repainting after being obscured or revealed.
 
 ### Window frontend
 
-`src/vdriver/windowfrontend.h` provides the window-oriented interface for pTOS.
+`src/vdriver/windowfrontend.h` provides the window-oriented interface for ptOS.
 The Window Manager and QuickDraw publish owned, immutable snapshots from the
 emulator thread. A frontend can enqueue each snapshot for its UI thread.
 `present()` must return promptly and must not call guest APIs or reenter the
