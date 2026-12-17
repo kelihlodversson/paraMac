@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 
-def write_application(path, include_code=True, *, code1=None, size_resource=None):
+def write_application(path, include_code=True, *, code1=None, size_resource=None, extra_resources=None):
     # CODE 0 describes the A5 world and a single jump-table entry for CODE 1.
     jump_table = struct.pack(">4H", 0, 0x3F3C, 1, 0xA9F0)  # MOVE.W #1,-(SP); _LoadSeg
     code0 = struct.pack(">4I", 64, 1024 if code1 is not None else 0, len(jump_table), 32) + jump_table
@@ -22,6 +22,8 @@ def write_application(path, include_code=True, *, code1=None, size_resource=None
     resources = {b"CODE": (code0, code1)} if include_code else {}
     if size_resource is not None:
         resources[b"SIZE"] = (size_resource,)
+    if extra_resources:
+        resources.update(extra_resources)
 
     data = bytearray()
     references = bytearray()

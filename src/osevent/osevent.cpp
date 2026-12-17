@@ -316,6 +316,8 @@ static Boolean OSEventCommon(INTEGER evmask, EventRecord *eventp,
 
     /* We tend to call this routine from various ROMlib modal loops, so this
      * is a good place to check for timer interrupts, etc. */
+    if(vdriver)
+        vdriver->pollInput(false);
     syncint_check_interrupt();
 
     if(send_application_open_aevt_p
