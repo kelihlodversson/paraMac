@@ -122,7 +122,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: kelihlodversson/pTOS
-          ref: a9d31cd9672ad15d446973833cefec90dcf93055
+          ref: 41dd7abb827cce9da807c1ac95ca7e89d960cd6b
           path: build/ptos-kernel
           submodules: recursive
 
