@@ -76,6 +76,8 @@ public:
      * guest mouse position". */
     virtual void mouseWheelEvent(int deltaX, int deltaY, int h, int v) = 0;
     virtual void keyboardEvent(bool down, unsigned char mkvkey) = 0;
+    virtual void keyboardState(bool down, unsigned char mkvkey) = 0;
+    virtual void keyboardReset() = 0;
     virtual void suspendEvent() = 0;
     virtual void resumeEvent(bool updateClipboard /* TODO: does this really make sense? */) = 0;
     virtual void requestQuit() = 0;
@@ -89,6 +91,8 @@ public:
     virtual void mouseMoved(int h, int v) override;
     virtual void mouseWheelEvent(int deltaX, int deltaY, int h, int v) override;
     virtual void keyboardEvent(bool down, unsigned char mkvkey) override;
+    void keyboardState(bool down, unsigned char mkvkey) override;
+    void keyboardReset() override;
     virtual void suspendEvent() override;
     virtual void resumeEvent(bool updateClipboard) override;
     virtual void requestQuit() override;

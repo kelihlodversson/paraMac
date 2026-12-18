@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <kbd.h>
 
 namespace Executor::Ptos
 {
@@ -17,7 +18,8 @@ struct InputSample
     PointerState pointer;
     bool buttonChanged = false;
     bool notices = false;
-    std::optional<uint32_t> key;
+    std::optional<KBD_STATE> keyboard;
+    bool keyboardOverflow = false;
 };
 
 class InputSource
