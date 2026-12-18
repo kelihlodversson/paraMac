@@ -26,15 +26,30 @@ uint8_t macKey(unsigned scan)
         case 0x3a: return MKV_CAPS;
         case KBD_F11: return MKV_F11;
         case KBD_F12: return MKV_F12;
+        case KBD_KP_DIVIDE: case 0x65: return MKV_NUMDIVIDE;
+        case KBD_KP_MULTIPLY: case 0x66: return MKV_NUMMULTIPLY;
         case KBD_KP_ENTER: return MKV_NUMENTER;
         case 0x47: return MKV_HOME;
         case 0x48: return MKV_UPARROW;
+        case 0x4a: return MKV_NUMMINUS;
         case 0x4b: return MKV_LEFTARROW;
         case 0x4d: return MKV_RIGHTARROW;
+        case 0x4e: return MKV_NUMPLUS;
         case 0x50: return MKV_DOWNARROW;
         case 0x52: case 0x62: return MKV_HELP;
         case 0x53: return MKV_DELFORWARD;
         case 0x61: return MKV_ESCAPE; // Atari Undo.
+        case 0x67: return MKV_NUM7;
+        case 0x68: return MKV_NUM8;
+        case 0x69: return MKV_NUM9;
+        case 0x6a: return MKV_NUM4;
+        case 0x6b: return MKV_NUM5;
+        case 0x6c: return MKV_NUM6;
+        case 0x6d: return MKV_NUM1;
+        case 0x6e: return MKV_NUM2;
+        case 0x6f: return MKV_NUM3;
+        case 0x70: return MKV_NUM0;
+        case 0x71: return MKV_NUMPOINT;
         case 0x72: return MKV_NUMENTER;
         default: return scan <= 0x44 ? ibm_virt_to_mac_virt[scan] : 0xff;
     }
