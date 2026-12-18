@@ -293,10 +293,18 @@ public:
         return call(CUIS_WINDOW_SURFACE, handle, static_cast<const SharedSurface&>(mapping).fd) == 0;
     }
 
-    bool show(int32_t handle) override { return call(CUIS_WINDOW_SHOW, handle) == 0; }
+    bool show(int32_t handle) override
+    {
+        return call(CUIS_WINDOW_PRESENT, handle, CUIS_WINDOW_SHOW, CUIS_WINDOW_ACTIVATE_IF_FOCUSED) == 0;
+    }
     bool hide(int32_t handle) override { return call(CUIS_WINDOW_HIDE, handle) == 0; }
     bool destroy(int32_t handle) override { return call(CUIS_WINDOW_DESTROY, handle) == 0; }
-    bool raise(int32_t handle) override { return call(CUIS_WINDOW_RAISE, handle) == 0; }
+    bool raise(int32_t handle, bool activateAcrossSessions) override
+    {
+        if(activateAcrossSessions)
+            return call(CUIS_WINDOW_RAISE, handle) == 0;
+        return call(CUIS_WINDOW_PRESENT, handle, CUIS_WINDOW_RAISE, CUIS_WINDOW_ACTIVATE_IF_FOCUSED) == 0;
+    }
     bool focused(int32_t handle) override { return call(CUIS_FOCUS_QUERY, handle) == 1; }
     bool lockDisplay() override { return call(CUIS_DISPLAY_LOCK, session_, 1) == 0; }
     void unlockDisplay() override { call(CUIS_DISPLAY_LOCK, session_, 0); }

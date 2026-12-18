@@ -81,8 +81,10 @@ public:
 
     bool show(int32_t handle) override
     {
+        if(ownsFocus())
+            state.focus = publicId(handle);
         state.windows.at(handle).visible = true;
-        state.focus = state.front = publicId(handle);
+        state.front = publicId(handle);
         return true;
     }
     bool hide(int32_t handle) override
@@ -91,9 +93,11 @@ public:
         return true;
     }
     bool destroy(int32_t handle) override { return state.windows.erase(handle) == 1; }
-    bool raise(int32_t handle) override
+    bool raise(int32_t handle, bool activateAcrossSessions) override
     {
-        state.focus = state.front = publicId(handle);
+        if(activateAcrossSessions || ownsFocus())
+            state.focus = publicId(handle);
+        state.front = publicId(handle);
         ++state.raises;
         return true;
     }
@@ -108,6 +112,13 @@ public:
     {
         EXPECT_TRUE(locked);
         locked = false;
+    }
+
+    bool ownsFocus() const
+    {
+        return std::ranges::any_of(state.windows, [&](const auto& entry) {
+            return entry.second.visible && state.focus == publicId(entry.first);
+        });
     }
 
     State& state;
@@ -233,14 +244,15 @@ TEST_F(PtosSurfacesTest, UpdatesLeaveAForeignFrontWindowInPlace)
     const auto second = window(2, {5, 5, 15, 15});
     present({first, second});
     ASSERT_EQ(state.front, system->publicId(1));
+    ASSERT_TRUE(retained->activate(first.id));
     present({second, first});
     EXPECT_EQ(state.front, system->publicId(0));
-    ASSERT_EQ(state.raises, 1);
+    ASSERT_EQ(state.raises, 2);
 
     state.front = 999;
     present({first, second});
     EXPECT_EQ(state.front, 999u);
-    EXPECT_EQ(state.raises, 1);
+    EXPECT_EQ(state.raises, 2);
 
     // A windowless desktop can own keyboard focus with a Mac window
     // still at the top of the visible window stack.
@@ -249,7 +261,25 @@ TEST_F(PtosSurfacesTest, UpdatesLeaveAForeignFrontWindowInPlace)
     present({second, first});
     EXPECT_EQ(state.front, system->publicId(1));
     EXPECT_EQ(state.focus, 999u);
-    EXPECT_EQ(state.raises, 1);
+    EXPECT_EQ(state.raises, 2);
+}
+
+TEST_F(PtosSurfacesTest, ShowingAndReopeningInTheBackgroundPreservesKeyboardFocus)
+{
+    const auto win = window(1, {0, 0, 10, 10});
+    state.focus = 999;
+    present({win});
+    EXPECT_EQ(state.front, system->publicId(0));
+    EXPECT_EQ(state.focus, 999u);
+    EXPECT_EQ(retained->focusedWindow(), 0u);
+
+    auto hidden = win;
+    hidden.visible = false;
+    present({hidden});
+    present({win});
+    EXPECT_EQ(state.focus, 999u);
+    ASSERT_TRUE(retained->activate(win.id));
+    EXPECT_EQ(retained->focusedWindow(), win.id);
 }
 
 }
