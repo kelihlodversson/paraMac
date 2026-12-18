@@ -16,6 +16,7 @@
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
 #include <wind/windFrontend.h>
+#include <vdriver/vdriver.h>
 #include <quickdraw/windowRaster.h>
 
 #include <algorithm>
@@ -221,6 +222,7 @@ LONGINT Executor::C_GrowWindow(WindowPtr w, Point startp, const Rect *rp)
     Rect r;
     Rect pinr;
     LONGINT l;
+    bool cancelled = false;
 
     p.h = startp.h;
     p.v = startp.v;
@@ -255,12 +257,18 @@ LONGINT Executor::C_GrowWindow(WindowPtr w, Point startp, const Rect *rp)
     for(;;)
     {
         const auto released = GetOSEvent(mUpMask, &ev);
+        if(vdriver && vdriver->trackingCancelled())
+        {
+            cancelled = true;
+            break;
+        }
         Point ep = ev.where.get();
         l = PinRect(&pinr, ep);
         ep.v = HiWord(l);
         ep.h = LoWord(l);
         if(p.h != ep.h || p.v != ep.v)
         {
+            WindowUpdateScope update;
             WINDCALL((WindowPtr)w, wGrow, ptr_to_longint(&r));
             r.right = r.right + (ep.h - p.h);
             r.bottom = r.bottom + (ep.v - p.v);
@@ -271,10 +279,15 @@ LONGINT Executor::C_GrowWindow(WindowPtr w, Point startp, const Rect *rp)
             break;
         CALLDRAGHOOK();
     }
-    WINDCALL((WindowPtr)w, wGrow, ptr_to_longint(&r));
+    {
+        WindowUpdateScope update;
+        WINDCALL((WindowPtr)w, wGrow, ptr_to_longint(&r));
+        if(windowFrontendRetainsTrackingOutline())
+            windowFrontendDragOutline(nullptr);
+    }
     RESTORE_PORT((GrafPtr)LM(WMgrPort));
     RESTORE_PORT(gp);
-    if(p.h != startp.h || p.v != startp.v)
+    if(!cancelled && (p.h != startp.h || p.v != startp.v))
         /*-->*/ return (((LONGINT)(r.bottom - r.top) << 16) | (unsigned short)(r.right - r.left));
     else
         return (0L);

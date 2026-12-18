@@ -101,6 +101,7 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
             qmp("qmp_capabilities")
             if interactive:
                 verify_window_focus(target, qmp, wait)
+                verify_tracking_capture(target, qmp, wait, colours)
             wait(lambda output: "ParaMac scene: GEM ready" in output, seconds=45)
             if interactive:
                 verify_input(target, qmp, log, wait, colours, screenshot, capture)
@@ -133,6 +134,62 @@ def key_edge(qmp, name, down):
     ])
 
 
+def button_edge(qmp, down):
+    qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+
+
+def verify_tracking_capture(target, qmp, wait, colours):
+    def reached(phase):
+        wait(lambda output: f"ParaMac focus tracking: {phase}\r" in output
+             or f"ParaMac focus tracking: {phase}\n" in output)
+
+    def move(dx):
+        qmp("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": dx}}])
+
+    first, second = (35, 51), (75, 51)
+    dark, inverted = (0x22,) * 3, (0xdd,) * 3
+    reached("ready")
+    key_edge(qmp, "shift", True)
+    button_edge(qmp, True)
+    reached("shown")
+    wait(lambda _: colours(first, second) == {first: inverted, second: dark})
+    key_edge(qmp, "ctrl", True)
+    move(24)
+    reached("motion with shift")
+    key_edge(qmp, "shift", False)
+    reached("stationary modifier")
+    wait(lambda _: colours(first, second) == {first: dark, second: inverted})
+    qmp("send-key", keys=[{"type": "qcode", "data": "b"}], **{"hold-time": 80})
+    move(21)
+    reached("motion with control")
+    button_edge(qmp, False)
+    reached("released")
+    wait(lambda _: colours(second)[second] == dark)
+    key_edge(qmp, "ctrl", False)
+
+    reached("close ready")
+    button_edge(qmp, True)
+    reached("close shown")
+    wait(lambda _: colours(first)[first] == inverted)
+    key_edge(qmp, "shift", True)
+    reached("closed")
+    wait(lambda _: colours(first)[first] == dark)
+    button_edge(qmp, False)
+    key_edge(qmp, "shift", False)
+
+    reached("exit ready")
+    button_edge(qmp, True)
+    reached("exit shown")
+    wait(lambda _: colours(first)[first] == inverted)
+    key_edge(qmp, "d", True)
+    reached("exited")
+    wait(lambda _: colours(first)[first] != inverted)
+    button_edge(qmp, False)
+    key_edge(qmp, "d", False)
+    reached("PASS")
+    print(f"{target}: pointer capture, modifiers, tracking preview and cleanup verified", flush=True)
+
+
 def verify_window_focus(target, qmp, wait):
     for mode in ("windowed", "windowless"):
         def reached(phase):
@@ -146,9 +203,9 @@ def verify_window_focus(target, qmp, wait):
         key_edge(qmp, "b", True)
         key_edge(qmp, "b", False)
         reached("hovered")
-        qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": True}}])
+        button_edge(qmp, True)
         reached("activated")
-        qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": False}}])
+        button_edge(qmp, False)
         for name, down in (("a", False), ("shift", False), ("shift", True),
                            ("a", True), ("a", False), ("shift", False)):
             key_edge(qmp, name, down)
@@ -185,7 +242,7 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
         raise RuntimeError(f"Pointer could not reach {(x, y)}")
 
     def button(down):
-        qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+        button_edge(qmp, down)
 
     def key(*keys):
         qmp("send-key", keys=[{"type": "qcode", "data": value} for value in keys], **{"hold-time": 80})
@@ -238,15 +295,27 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     button(True)
     stage(60)
     move(300, 112)
+    key_edge(qmp, "ctrl", True)
+    wait(lambda output: "ParaMac scene: GEM activated during capture" in output)
+    drag_outline = tuple((x, y) for x in range(441, 447) for y in range(114, 157))
+    wait(lambda _: any(pixel == (255, 255, 255) for pixel in colours(*drag_outline).values()))
+    time.sleep(0.12)
+    assert stage_count(61) == 0, "Losing keyboard focus ended the drag"
     button(False)
     stage(61)
+    stage(23)
+    key_edge(qmp, "ctrl", False)
     wait(lambda _: colours((370, 171))[(370, 171)] == (255, 0, 0))
     assert "ParaMac scene: GEM button" not in log(), "Drag leaked button input to GEM"
+    tap(370, 171)
+    stage(24, 2)
 
     move(438, 268)
     button(True)
     stage(62)
     move(478, 302)
+    grow_outline = tuple((x, y) for x in range(481, 486) for y in range(224, 266))
+    wait(lambda _: any(pixel == (255, 255, 255) for pixel in colours(*grow_outline).values()))
     button(False)
     stage(63)
 
@@ -261,16 +330,16 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     stage(64)
     stage(65)
     tap(200, 145)
-    wait(lambda output: "ParaMac scene: GEM activated" in output)
-    stage(23)
+    stage(23, 2)
     key("g")
     wait(lambda output: "ParaMac scene: GEM key 103" in output)
+    gem_releases = log().count("ParaMac scene: GEM button 0")
     tap(200, 145)
-    wait(lambda output: "ParaMac scene: GEM button 0" in output)
+    wait(lambda output: output.count("ParaMac scene: GEM button 0") > gem_releases)
     assert stage_count(40) == 1, "GEM key reached the Mac"
 
     tap(380, 212)
-    stage(24)
+    stage(24, 3)
     move(405, 146)
     button(True)
     stage(66)

@@ -14,6 +14,7 @@
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
 #include <wind/windFrontend.h>
+#include <vdriver/vdriver.h>
 #include <quickdraw/windowRaster.h>
 #include <menu/menu.h>
 
@@ -74,6 +75,12 @@ static Boolean xTrackBox(WindowPtr wp, Point pt, INTEGER part) /* IMIV-50 */
     for(;;)
     {
         const auto released = GetOSEvent(mUpMask, &ev);
+        if(vdriver && vdriver->trackingCancelled())
+        {
+            if(inpart)
+                WINDCALL(wp, wDraw, part);
+            return false;
+        }
         Point evwhere = ev.where.get();
         if(!released)
             CALLDRAGHOOK();

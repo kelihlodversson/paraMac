@@ -17,6 +17,7 @@ struct InputSample
 {
     PointerState pointer;
     bool buttonChanged = false;
+    bool captureLost = false;
     bool notices = false;
     std::optional<KBD_STATE> keyboard;
     bool keyboardOverflow = false;

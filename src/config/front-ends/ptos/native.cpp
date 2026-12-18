@@ -17,9 +17,11 @@
 #include <mman.h>
 #include <user_callback.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cerrno>
+#include <cstring>
 
 namespace Executor::Ptos
 {
@@ -68,7 +70,7 @@ public:
 class NativeWindowSystem final : public WindowSystem, public InputSource
 {
 public:
-    explicit NativeWindowSystem(int32_t session) : session_(session) {}
+    NativeWindowSystem(int32_t session, WindowRect display) : session_(session), display_(display) {}
     ~NativeWindowSystem() override
     {
         if(wheelRegistered_)
@@ -150,9 +152,12 @@ public:
                 generation_ = 0;
                 sample.pointer = {result.x, result.y, result.buttons, result.modifiers};
                 sample.buttonChanged = (result.events & CUIS_READY_BUTTON) != 0;
+                sample.captureLost = (result.events & CUIS_READY_CAPTURE_LOST) != 0;
                 sample.notices = (result.events & CUIS_READY_NOTICE) != 0;
                 if(sample.buttonChanged)
                     buttons_ = result.buttons;
+                else if(sample.captureLost)
+                    buttons_ = 0;
             }
         }
         else if(descriptors[0].pollfd.revents)
@@ -168,7 +173,7 @@ public:
             else if(bytes == -EOVERFLOW)
                 sample.keyboardOverflow = true;
         }
-        if(sample.buttonChanged || sample.notices || sample.keyboard || sample.keyboardOverflow)
+        if(sample.buttonChanged || sample.captureLost || sample.notices || sample.keyboard || sample.keyboardOverflow)
             return sample;
         return std::nullopt;
     }
@@ -178,7 +183,7 @@ public:
         LONG x, y, buttons, modifiers;
         if(call(CUIS_INPUT_STATE, session_, reinterpret_cast<uintptr_t>(&x),
                 reinterpret_cast<uintptr_t>(&y), reinterpret_cast<uintptr_t>(&buttons),
-                reinterpret_cast<uintptr_t>(&modifiers)) != 0)
+                reinterpret_cast<uintptr_t>(&modifiers), CUIS_INPUT_EXTENDED_MODIFIERS) != 0)
             return std::nullopt;
         return PointerState{x, y, uint32_t(buttons), uint32_t(modifiers)};
     }
@@ -245,7 +250,67 @@ public:
 
     std::unique_ptr<Mapping> allocate(SurfaceLayout layout) override
     {
-        const CDIS_LAYOUT request{CDIS_XRGB8888_LE, uint32_t(layout.width),
+        return allocateSurface(layout, CDIS_XRGB8888_LE);
+    }
+
+    void trackingOutline(const WindowSurface* outline) override
+    {
+        WindowRect bounds{};
+        if(outline)
+        {
+            const auto& source = outline->contentBounds;
+            bounds = {std::max(source.top, display_.top), std::max(source.left, display_.left),
+                      std::min(source.bottom, display_.bottom), std::min(source.right, display_.right)};
+        }
+        if(bounds.top >= bounds.bottom || bounds.left >= bounds.right)
+        {
+            if(outlineMask_)
+            {
+                call(CUIS_TRACKING_PREVIEW, session_, CUIS_SURFACE_DETACH);
+                outlineMask_.reset();
+                outlineShape_.clear();
+            }
+            return;
+        }
+
+        WindowRegion shape;
+        for(const auto& rect : outline->structure)
+        {
+            const WindowRect clip{std::max(rect.top, bounds.top) - bounds.top,
+                                  std::max(rect.left, bounds.left) - bounds.left,
+                                  std::min(rect.bottom, bounds.bottom) - bounds.top,
+                                  std::min(rect.right, bounds.right) - bounds.left};
+            if(clip.top < clip.bottom && clip.left < clip.right)
+                shape.push_back(clip);
+        }
+        const auto width = bounds.right - bounds.left;
+        const auto height = bounds.bottom - bounds.top;
+        std::unique_ptr<Mapping> replacement;
+        if(!outlineMask_ || outlineShape_ != shape || outlineMask_->layout.width != width ||
+           outlineMask_->layout.height != height)
+        {
+            replacement = allocateSurface({width, height, (width * 4 + 63) & ~63}, CDIS_INVERT_MASK_LE);
+            if(!replacement)
+                return;
+            const auto stride = replacement->layout.stride;
+            std::memset(replacement->pixels, 0, size_t(stride) * height);
+            for(const auto& rect : shape)
+                for(int y = rect.top; y < rect.bottom; ++y)
+                    for(int x = rect.left; x < rect.right; ++x)
+                        replacement->pixels[size_t(y) * stride + x * 4 + 3] = 0xff;
+        }
+        const auto& mask = static_cast<const SharedSurface&>(replacement ? *replacement : *outlineMask_);
+        if(call(CUIS_TRACKING_PREVIEW, session_, mask.fd, coordinate(bounds.left), coordinate(bounds.top)) == 0 &&
+           replacement)
+        {
+            outlineMask_ = std::move(replacement);
+            outlineShape_ = std::move(shape);
+        }
+    }
+
+    std::unique_ptr<Mapping> allocateSurface(SurfaceLayout layout, uint32_t format)
+    {
+        const CDIS_LAYOUT request{format, uint32_t(layout.width),
                                   uint32_t(layout.height), uint32_t(layout.stride)};
         const auto fd = cdis_call(CDIS_SURFACE_CREATE, &request, sizeof(request), 0);
         if(fd < 0)
@@ -331,7 +396,8 @@ private:
         CUIS_POLL_REQUEST request{};
         request.size = sizeof(request);
         request.session = ULONG(session_) + 1;
-        request.events = CUIS_READY_BUTTON | CUIS_READY_RECT1 | CUIS_READY_NOTICE;
+        request.events = CUIS_READY_BUTTON | CUIS_READY_RECT1 | CUIS_READY_NOTICE | CUIS_READY_CAPTURE_LOST;
+        request.flags = CUIS_POLL_EXTENDED_MODIFIERS;
         request.button_mask = 1;
         request.button_state = buttons_;
         request.invert = 1;
@@ -378,6 +444,9 @@ private:
     }
 
     const int32_t session_;
+    const WindowRect display_;
+    std::unique_ptr<Mapping> outlineMask_;
+    WindowRegion outlineShape_;
     int32_t waitFd_ = -1;
     int32_t messageFd_ = -1;
     int32_t keyboardFd_ = -1;
@@ -407,7 +476,7 @@ std::unique_ptr<WindowSystem> openWindowSystem(WindowRect& display)
     display = {0, 0, int(geometry.height), int(geometry.width)};
     try
     {
-        auto system = std::make_unique<NativeWindowSystem>(session);
+        auto system = std::make_unique<NativeWindowSystem>(session, display);
         if(!system->openInput())
         {
             std::fprintf(stderr, "ParaMac: could not open CUIS input endpoints\n");

@@ -46,5 +46,7 @@ void readWindowFrontendPixels(WindowId id, WindowRect rect, std::vector<uint32_t
 void windowFrontendOpenMenu(Rect bounds) noexcept;
 void windowFrontendCloseMenu() noexcept;
 void windowFrontendDragOutline(RgnHandle outline) noexcept;
+bool windowFrontendRetainsTrackingOutline() noexcept;
+bool windowFrontendGrowOutline(Rect bounds) noexcept;
 
 }

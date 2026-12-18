@@ -4,6 +4,8 @@
 #include <quickdraw/windowRaster.h>
 #include <rsys/keyboard.h>
 #include <wind/windFrontend.h>
+#include <ToolboxEvent.h>
+#include <cuis.h>
 
 #include <algorithm>
 
@@ -14,6 +16,15 @@ namespace
 
 constexpr uint32_t leftButton = 1;
 constexpr int focusIntervalMs = 10;
+
+uint16_t macPointerModifiers(uint32_t modifiers)
+{
+    return ((modifiers & 3) ? shiftKey : 0) |
+           ((modifiers & 4) ? ControlKey : 0) |
+           ((modifiers & (CUIS_MOD_LEFT_ALT | CUIS_MOD_META)) ? cmdKey : 0) |
+           ((modifiers & CUIS_MOD_RIGHT_ALT) ? optionKey : 0) |
+           ((modifiers & CUIS_MOD_CAPS) ? alphaLock : 0);
+}
 
 uint8_t macKey(unsigned scan)
 {
@@ -103,12 +114,20 @@ bool PtosVideoDriver::waitForInput()
     return true;
 }
 
-void PtosVideoDriver::releaseButton()
+std::optional<uint16_t> PtosVideoDriver::trackingModifiers() const
+{
+    if(capture_)
+        return physicalModifiers_;
+    return std::nullopt;
+}
+
+void PtosVideoDriver::cancelCapture()
 {
     if(capture_)
     {
         capture_ = 0;
-        callbacks_->mouseButtonEvent(false);
+        trackingCancelled_ = true;
+        callbacks_->mouseCaptureCancelled();
     }
 }
 
@@ -210,15 +229,15 @@ void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
                 SelectWindow(window);
     }
 
-    if(!focus || (capture_ && !windows_->visible(capture_)))
-        releaseButton();
+    if((sample && sample->captureLost) || (capture_ && !windows_->visible(capture_)))
+        cancelCapture();
     if(bool(focus) != bool(focused_))
     {
         if(focus)
             callbacks_->resumeEvent(false);
         else
         {
-            callbacks_->suspendEvent();
+            callbacks_->suspendEvent(capture_ != 0);
         }
     }
     focused_ = focus;
@@ -226,26 +245,27 @@ void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
     const auto wheel = input.takeWheel();
     if(!live && !sample)
         return;
+    if(live)
+        physicalModifiers_ = macPointerModifiers(live->modifiers);
     const auto pointer = sample && sample->buttonChanged ? sample->pointer
                          : live ? *live : sample->pointer;
     const auto hit = windows_->windowId(input.windowAt(pointer.x, pointer.y));
+    const bool down = (pointer.buttons & leftButton) != 0;
+    const bool deliverButton = sample && sample->buttonChanged && (down ? !capture_ && hit : capture_ != 0);
     if((hit || capture_) && (mouseX_ != pointer.x || mouseY_ != pointer.y))
     {
         mouseX_ = pointer.x;
         mouseY_ = pointer.y;
-        callbacks_->mouseMoved(mouseX_, mouseY_);
+        if(!deliverButton)
+            callbacks_->mouseMoved(mouseX_, mouseY_);
     }
     if(wheel && focus && (hit || capture_))
         callbacks_->mouseWheelEvent(0, wheel, pointer.x, pointer.y);
-    if(sample && sample->buttonChanged)
+    if(deliverButton)
     {
-        if(!(pointer.buttons & leftButton))
-            releaseButton();
-        else if(!capture_ && hit && focus)
-        {
-            capture_ = hit;
-            callbacks_->mouseButtonEvent(true);
-        }
+        capture_ = down ? hit : 0;
+        trackingCancelled_ = false;
+        callbacks_->mouseButtonEvent(down, pointer.x, pointer.y, macPointerModifiers(pointer.modifiers));
     }
     if(sample)
         updateKeyboard(*sample);
@@ -268,7 +288,7 @@ void PtosVideoDriver::setCursorVisible(bool show)
 
 void PtosVideoDriver::endEventLoop()
 {
-    releaseButton();
+    cancelCapture();
     callbacks_->keyboardReset();
     if(focused_)
         callbacks_->suspendEvent();

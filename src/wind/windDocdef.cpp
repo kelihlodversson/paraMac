@@ -10,6 +10,7 @@
 
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
+#include <wind/windFrontend.h>
 #include <ctl/ctl.h>
 
 #include <quickdraw/image.h>
@@ -615,6 +616,8 @@ void draw_frame(GrafPtr w, int draw_zoom_p, bool goaway_override)
 
 void draw_grow_lines(Rect *bounds)
 {
+    if(windowFrontendGrowOutline(*bounds))
+        return;
     int left, top, right, bottom;
     Rect r;
 

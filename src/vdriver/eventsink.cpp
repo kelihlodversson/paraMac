@@ -1,6 +1,7 @@
 #include "vdriver.h"
 
 #include <ToolboxEvent.h>
+#include <ToolboxUtil.h>
 
 #include <base/emulator_thread.h>
 #include <rsys/adb.h>
@@ -42,6 +43,23 @@ void EventSink::mouseButtonEvent(bool down)
 
         PostEvent(down ? mouseDown : mouseUp, 0);
     });
+}
+
+void EventSink::mouseButtonEvent(bool down, int h, int v, uint16_t modifiers)
+{
+    mouseMoved(h, v);
+    Responsiveness::instance().setButtonDown(down);
+    runOnEmulatorThread([=] {
+        LM(MBState) = down ? 0 : 0xff;
+        ROMlib_PPostEvent(down ? mouseDown : mouseUp, 0, nullptr, TickCount(),
+                         Point{int16_t(v), int16_t(h)}, modifiers | (down ? 0 : btnState));
+    });
+}
+
+void EventSink::mouseCaptureCancelled()
+{
+    Responsiveness::instance().setButtonDown(false);
+    runOnEmulatorThread([] { LM(MBState) = 0xff; });
 }
 
 void EventSink::mouseMoved(int h, int v)
@@ -121,9 +139,9 @@ void EventSink::keyboardReset()
     });
 }
 
-void EventSink::suspendEvent()
+void EventSink::suspendEvent(bool preservePointer)
 {
-    runOnEmulatorThread([this] {
+    runOnEmulatorThread([this, preservePointer] {
         bool synthesizeEvents = !send_suspend_resume_events;
         keytransState = 0;
         ROMlib_SetAutokey(-1);
@@ -141,7 +159,7 @@ void EventSink::suspendEvent()
                 ROMlib_SetKey(key, false);
         }
 
-        if(LM(MBState) == 0)
+        if(!preservePointer && LM(MBState) == 0)
         {
             if(synthesizeEvents)
                 mouseButtonEvent(false);

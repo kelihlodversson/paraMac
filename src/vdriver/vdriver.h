@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <chrono>
 #include <unordered_map>
 #include <string>
@@ -70,6 +71,11 @@ public:
     }
 
     virtual void mouseButtonEvent(bool down) = 0;
+    virtual void mouseButtonEvent(bool down, int h, int v, uint16_t)
+    {
+        mouseButtonEvent(down, h, v);
+    }
+    virtual void mouseCaptureCancelled() {}
     virtual void mouseMoved(int h, int v) = 0;
     /* deltaX > 0 means wheel right, deltaY > 0 means wheel up.  h/v are the
      * guest pointer coordinates; passing -1 for both means "use the current
@@ -78,7 +84,7 @@ public:
     virtual void keyboardEvent(bool down, unsigned char mkvkey) = 0;
     virtual void keyboardState(bool down, unsigned char mkvkey) = 0;
     virtual void keyboardReset() = 0;
-    virtual void suspendEvent() = 0;
+    virtual void suspendEvent(bool preservePointer = false) = 0;
     virtual void resumeEvent(bool updateClipboard /* TODO: does this really make sense? */) = 0;
     virtual void requestQuit() = 0;
     virtual void wake() = 0;
@@ -88,12 +94,14 @@ class EventSink : public IEventListener
 {
 public:
     virtual void mouseButtonEvent(bool down) override;
+    void mouseButtonEvent(bool down, int h, int v, uint16_t modifiers) override;
+    void mouseCaptureCancelled() override;
     virtual void mouseMoved(int h, int v) override;
     virtual void mouseWheelEvent(int deltaX, int deltaY, int h, int v) override;
     virtual void keyboardEvent(bool down, unsigned char mkvkey) override;
     void keyboardState(bool down, unsigned char mkvkey) override;
     void keyboardReset() override;
-    virtual void suspendEvent() override;
+    virtual void suspendEvent(bool preservePointer = false) override;
     virtual void resumeEvent(bool updateClipboard) override;
     virtual void requestQuit() override;
     virtual void wake() override;
@@ -141,6 +149,8 @@ public:
 
     virtual void pollInput(bool) {}
     virtual bool waitForInput() { return false; }
+    virtual bool trackingCancelled() const { return false; }
+    virtual std::optional<uint16_t> trackingModifiers() const { return std::nullopt; }
 
     virtual bool handleMenuBarDrag() { return false; }
 
