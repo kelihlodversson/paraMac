@@ -15,26 +15,22 @@ namespace
 constexpr uint32_t leftButton = 1;
 constexpr int focusIntervalMs = 10;
 
-struct Modifier
+uint8_t macKey(unsigned scan)
 {
-    uint32_t bits;
-    uint8_t mac;
-};
-
-// CUIS reports Atari Kbshift levels. The Atari Alt key serves as Command.
-constexpr Modifier modifierKeys[] = {{3, MKV_LEFTSHIFT}, {4, MKV_LEFTCNTL}, {8, MKV_CLOVER}};
-
-uint8_t macKey(uint32_t key)
-{
-    const auto scan = (key >> 16) & 0xff;
     switch(scan)
     {
-        case 0x1d: case 0x2a: case 0x36: case 0x38:
-            return 0xff; // Modifier levels are delivered separately.
-        case 0x47: case 0x77: return MKV_HOME;
+        case 0x1d: case KBD_RIGHT_CONTROL: return MKV_LEFTCNTL;
+        case 0x2a: case 0x36: return MKV_LEFTSHIFT;
+        case 0x38: case KBD_LEFT_META: case KBD_RIGHT_META: return MKV_CLOVER;
+        case KBD_RIGHT_ALT: return MKV_LEFTOPTION;
+        case 0x3a: return MKV_CAPS;
+        case KBD_F11: return MKV_F11;
+        case KBD_F12: return MKV_F12;
+        case KBD_KP_ENTER: return MKV_NUMENTER;
+        case 0x47: return MKV_HOME;
         case 0x48: return MKV_UPARROW;
-        case 0x4b: case 0x73: return MKV_LEFTARROW;
-        case 0x4d: case 0x74: return MKV_RIGHTARROW;
+        case 0x4b: return MKV_LEFTARROW;
+        case 0x4d: return MKV_RIGHTARROW;
         case 0x50: return MKV_DOWNARROW;
         case 0x52: case 0x62: return MKV_HELP;
         case 0x53: return MKV_DELFORWARD;
@@ -101,12 +97,64 @@ void PtosVideoDriver::releaseButton()
     }
 }
 
-void PtosVideoDriver::updateModifiers(uint32_t modifiers)
+void PtosVideoDriver::updateKeyboard(const Ptos::InputSample& sample)
 {
-    for(const auto& [bits, key] : modifierKeys)
-        if(bool(modifiers_ & bits) != bool(modifiers & bits))
-            callbacks_->keyboardEvent((modifiers & bits) != 0, key);
-    modifiers_ = modifiers;
+    if(sample.keyboardOverflow)
+    {
+        if(!recovery_)
+            callbacks_->keyboardReset();
+        keys_.reset();
+        armedKeys_.reset();
+        recovery_ = 4;
+        initialKeyboard_ = false;
+        return;
+    }
+    if(!sample.keyboard)
+        return;
+
+    const auto& record = *sample.keyboard;
+    const auto recovering = recovery_ != 0;
+    if(recovering)
+        --recovery_;
+    if(record.bytes[0] & KBD_GLOBAL)
+        return;
+    if(record.bytes[0] & KBD_CANCEL)
+    {
+        if(!recovering)
+            callbacks_->keyboardReset();
+        keys_.reset();
+        armedKeys_.reset();
+        return;
+    }
+
+    std::bitset<128> current;
+    for(unsigned physical = 1; physical < KBD_KEY_LIMIT; ++physical)
+        if(kbd_down(&record, physical))
+        {
+            const auto key = macKey(physical);
+            if(key != 0xff)
+                current.set(key);
+        }
+
+    // Aliased host keys, such as the two Shifts, share one guest bit.
+    // Apply modifier changes first so a new key uses the snapshot's layout.
+    const auto stateOnly = recovering || initialKeyboard_;
+    initialKeyboard_ = false;
+    for(bool modifiers : {true, false})
+        for(unsigned key = 0; key < current.size(); ++key)
+        {
+            const bool modifier = key == MKV_LEFTSHIFT || key == MKV_LEFTCNTL ||
+                                  key == MKV_CLOVER || key == MKV_LEFTOPTION || key == MKV_CAPS;
+            if(modifier != modifiers || current[key] == keys_[key])
+                continue;
+            const auto down = current[key];
+            if(stateOnly || (!down && !armedKeys_[key]))
+                callbacks_->keyboardState(down, key);
+            else
+                callbacks_->keyboardEvent(down, key);
+            armedKeys_[key] = down && !stateOnly;
+        }
+    keys_ = current;
 }
 
 void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
@@ -155,7 +203,6 @@ void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
             callbacks_->resumeEvent(false);
         else
         {
-            updateModifiers(0);
             callbacks_->suspendEvent();
         }
     }
@@ -173,8 +220,6 @@ void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
         mouseY_ = pointer.y;
         callbacks_->mouseMoved(mouseX_, mouseY_);
     }
-    if(focus)
-        updateModifiers(pointer.modifiers);
     if(wheel && focus && (hit || capture_))
         callbacks_->mouseWheelEvent(0, wheel, pointer.x, pointer.y);
     if(sample && sample->buttonChanged)
@@ -187,19 +232,8 @@ void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
             callbacks_->mouseButtonEvent(true);
         }
     }
-    if(focus && sample && sample->key)
-    {
-        // The BIOS queue contains make/repeat records with the modifier
-        // snapshot that applied at the key. It has no matching break record.
-        const auto key = macKey(*sample->key);
-        if(key != 0xff)
-        {
-            updateModifiers((*sample->key >> 24) & 15);
-            callbacks_->keyboardEvent(true, key);
-            callbacks_->keyboardEvent(false, key);
-            updateModifiers(pointer.modifiers);
-        }
-    }
+    if(sample)
+        updateKeyboard(*sample);
 }
 
 void PtosVideoDriver::setCursor(char* data, uint16_t mask[16], int x, int y)
@@ -220,6 +254,7 @@ void PtosVideoDriver::setCursorVisible(bool show)
 void PtosVideoDriver::endEventLoop()
 {
     releaseButton();
+    callbacks_->keyboardReset();
     if(focused_)
         callbacks_->suspendEvent();
     setWindowFrontend(nullptr);

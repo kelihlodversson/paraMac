@@ -112,7 +112,7 @@ def write_input_application(path):
 
     label("key")
     for character, handler in (("x", "quit"), ("m", "modal"), ("a", "letter"), ("A", "shifted"),
-                               ("h", "hide"), ("s", "show")):
+                               ("h", "hide"), ("s", "show"), ("j", "overlap"), ("u", "released")):
         emit(0x0C28, ord(character), 5)  # CMPI.B #character,event.message+3(A0)
         relative(0x6700, handler)
     relative(0x6000, "loop")
@@ -130,6 +130,19 @@ def write_input_application(path):
     emit(0xA853)  # ShowCursor
     report(43)
     relative(0x6000, "loop")
+
+    # J arrives while K has already been held across separate host polls.
+    # GetKeys must see both virtual key bits until their physical releases.
+    for name, branch, stage in (("overlap", 0x6700, 71), ("released", 0x6600, 72)):
+        label(name)
+        address("keys")
+        emit(0xA976)  # GetKeys
+        relative(0x41FA, "keys")  # LEA keys(PC),A0
+        for key in (0x26, 0x28):  # Macintosh J and K
+            emit(0x0828, key % 8, key // 8)  # BTST #bit,byte(A0)
+            relative(branch, "loop")
+        report(stage)
+        relative(0x6000, "loop")
 
     label("modal")
     emit(0x42A7)
@@ -218,6 +231,7 @@ def write_input_application(path):
         "drag_limits": struct.pack(">4h", 24, 0, 500, 700),
         "grow_limits": struct.pack(">4h", 45, 60, 350, 390),
         "event": bytes(16),
+        "keys": bytes(16),
         "found": bytes(4),
         "item": bytes(2),
     }

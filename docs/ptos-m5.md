@@ -18,18 +18,20 @@ window clears any guest press that was still tracking. Mouse release
 coordinates also reach the existing WDEF hit tests for drag, resize, close
 and zoom.
 
-The BIOS key queue supplies Atari scan codes and modifier snapshots.
-ParaMac uses the Mac keyboard map for translation, treats Atari Alt as
-Command, and delivers paired key events for BIOS makes and repeats. It uses
-the session cursor API for guest visibility and the process-owned wheel
-callback where the input device supplies wheel events. The callback
-accumulates movement atomically for dispatch through EventSink.
+ParaMac polls `V:/dev/kbd` alongside the CUIS endpoint and updates the
+guest KeyMap from ordered physical snapshots. Atari Alt serves as
+Command and the guest's keyboard layout and repeat policy remain in
+Executor. Focus cancellation clears guest key state and stops repeat.
+Overflow restores held bits without posting new Toolbox key presses.
+The frontend uses the session cursor API for guest visibility and the
+process-owned wheel callback where the input device supplies wheel events.
+The callback accumulates movement atomically for dispatch through EventSink.
 
 ## QEMU regression
 
 The x32 and ARMv7 jobs run a generated Macintosh application alongside a
 native GEM client. QMP injects button edges, pointer motion, keyboard input
-and wheel events. The test checks guest activation, modifier translation,
+and wheel events. The test checks overlapping held keys through GetKeys, guest activation, modifier translation,
 cursor visibility, a title drag released over the GEM peer, grow, modal,
 close and zoom traps, GEM focus, and release cleanup when the guest exits
 mid-gesture.

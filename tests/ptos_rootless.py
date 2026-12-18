@@ -157,6 +157,11 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     def key(*keys):
         qmp("send-key", keys=[{"type": "qcode", "data": value} for value in keys], **{"hold-time": 80})
 
+    def key_edge(name, down):
+        qmp("input-send-event", events=[
+            {"type": "key", "data": {"key": {"type": "qcode", "data": name}, "down": down}}
+        ])
+
     def tap(x, y):
         move(x, y)
         button(True)
@@ -174,6 +179,14 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     stage(40)
     key("shift", "a")
     stage(41)
+    key_edge("k", True)
+    time.sleep(0.25)
+    key_edge("j", True)
+    stage(71)
+    key_edge("k", False)
+    key_edge("j", False)
+    key("u")
+    stage(72)
     key("h")
     stage(42)
     cursor_area = tuple((x, y) for x in range(85, 101) for y in range(95, 111))
