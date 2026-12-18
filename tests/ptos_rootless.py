@@ -93,13 +93,17 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
             wait(at_stage)
             print(f"{target}: window scene stage {number} verified", flush=True)
 
+        def qmp(op, **args):
+            return command(process, op, **args)
+
         try:
             assert "QMP" in json.loads(process.stdout.readline())
-            command(process, "qmp_capabilities")
+            qmp("qmp_capabilities")
+            if interactive:
+                verify_window_focus(target, qmp, wait)
             wait(lambda output: "ParaMac scene: GEM ready" in output, seconds=45)
             if interactive:
-                verify_input(target, lambda op, **args: command(process, op, **args), log, wait, colours,
-                             screenshot, capture)
+                verify_input(target, qmp, log, wait, colours, screenshot, capture)
                 return
             scene(11, green_overlap=True)
             scene(12, overlap=True, original=True)
@@ -121,6 +125,35 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
                 process.terminate()
                 process.wait(timeout=10)
     print(f"{target}: native GEM and two independent ParaMac windows passed all lifecycle checks")
+
+
+def key_edge(qmp, name, down):
+    qmp("input-send-event", events=[
+        {"type": "key", "data": {"key": {"type": "qcode", "data": name}, "down": down}}
+    ])
+
+
+def verify_window_focus(target, qmp, wait):
+    for mode in ("windowed", "windowless"):
+        def reached(phase):
+            wait(lambda output: f"ParaMac focus {mode}: {phase}" in output)
+
+        reached("ready")
+        key_edge(qmp, "shift", True)
+        key_edge(qmp, "a", True)
+        reached("shown")
+        qmp("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": 1}}])
+        key_edge(qmp, "b", True)
+        key_edge(qmp, "b", False)
+        reached("hovered")
+        qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": True}}])
+        reached("activated")
+        qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": False}}])
+        for name, down in (("a", False), ("shift", False), ("shift", True),
+                           ("a", True), ("a", False), ("shift", False)):
+            key_edge(qmp, name, down)
+        reached("PASS")
+        print(f"{target}: retained show preserved the {mode} keyboard context", flush=True)
 
 
 def verify_input(target, qmp, log, wait, colours, screenshot, capture):
@@ -157,11 +190,6 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     def key(*keys):
         qmp("send-key", keys=[{"type": "qcode", "data": value} for value in keys], **{"hold-time": 80})
 
-    def key_edge(name, down):
-        qmp("input-send-event", events=[
-            {"type": "key", "data": {"key": {"type": "qcode", "data": name}, "down": down}}
-        ])
-
     def tap(x, y):
         move(x, y)
         button(True)
@@ -179,12 +207,12 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     stage(40)
     key("shift", "a")
     stage(41)
-    key_edge("k", True)
+    key_edge(qmp, "k", True)
     time.sleep(0.25)
-    key_edge("j", True)
+    key_edge(qmp, "j", True)
     stage(71)
-    key_edge("k", False)
-    key_edge("j", False)
+    key_edge(qmp, "k", False)
+    key_edge(qmp, "j", False)
     key("u")
     stage(72)
     key("h")

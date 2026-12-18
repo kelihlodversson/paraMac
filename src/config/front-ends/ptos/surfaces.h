@@ -43,7 +43,7 @@ public:
     virtual bool show(int32_t handle) = 0;
     virtual bool hide(int32_t handle) = 0;
     virtual bool destroy(int32_t handle) = 0;
-    virtual bool raise(int32_t handle) = 0;
+    virtual bool raise(int32_t handle, bool activateAcrossSessions) = 0;
     virtual uint32_t frontWindow() = 0;
     virtual InputSource* input() { return nullptr; }
     virtual bool focused(int32_t) { return false; }

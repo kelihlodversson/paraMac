@@ -116,7 +116,7 @@ bool RetainedWindows::activate(WindowId id)
 {
     const auto window = windows_.find(id);
     return window != windows_.end() && window->second.visible &&
-           system_->raise(window->second.native->handle);
+           system_->raise(window->second.native->handle, true);
 }
 
 void RetainedWindows::update()
@@ -172,7 +172,7 @@ void RetainedWindows::update()
         if(previous != windows_.end() && previous->second.visible && current.visible &&
            system_->frontWindow() == previous->second.native->publicId &&
            system_->focused(previous->second.native->handle) &&
-           !system_->raise(current.native->handle))
+           !system_->raise(current.native->handle, false))
         {
             pending_ = true;
             return;
