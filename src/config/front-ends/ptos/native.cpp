@@ -10,6 +10,7 @@
 #include <cuis_poll.h>
 #include <aes_message_abi.h>
 #include <fpoll_abi.h>
+#include <native_fd_abi.h>
 #include <mform.h>
 #include <mint/mintbind.h>
 #include <mint/osbind.h>
@@ -78,6 +79,8 @@ public:
         }
         takeWheel();
         disarm();
+        if(keyboardFd_ >= 0)
+            Fclose(keyboardFd_);
         call(CUIS_ENDPOINT_FD, session_, CUIS_FD_RELEASE);
         call(CUIS_SESSION_END, session_);
     }
@@ -86,6 +89,14 @@ public:
     {
         waitFd_ = call(CUIS_ENDPOINT_FD, session_, CUIS_FD_ACQUIRE);
         if(waitFd_ < 0)
+            return false;
+        keyboardFd_ = trap_1_wll(GEMDOS_FOPEN32,
+                                 reinterpret_cast<long>(KBD_PATH), 0x0100); // GEMDOS_O_NDELAY
+        if(keyboardFd_ < 0)
+            return false;
+        const ULONG session = session_;
+        if(trap_1_wlll(GEMDOS_FCNTL32, keyboardFd_,
+                       reinterpret_cast<long>(&session), KBD_BIND_SESSION) < 0)
             return false;
         const auto mailbox = call(CUIS_ENDPOINT_FD, session_, CUIS_FD_MESSAGE,
                                   reinterpret_cast<uintptr_t>(&mailboxBinding_));
@@ -112,32 +123,54 @@ public:
             return std::nullopt;
         }
 
-        PTOS_BOUND_POLLFD descriptor{{waitFd_, PTOS_POLLIN | PTOS_POLL_EXACT_BINDING, 0}, binding_};
-        const auto ready = trap_1_wllll(GEMDOS_FPOLL_TIME64, reinterpret_cast<long>(&descriptor),
-                                       PTOS_POLL_BINDINGS | 1, 0, milliseconds);
+        PTOS_BOUND_POLLFD descriptors[] = {
+            {{waitFd_, PTOS_POLLIN | PTOS_POLL_EXACT_BINDING, 0}, binding_},
+            {{keyboardFd_, PTOS_POLLIN, 0}, 0}
+        };
+        const auto ready = trap_1_wllll(GEMDOS_FPOLL_TIME64, reinterpret_cast<long>(descriptors),
+                                       PTOS_POLL_BINDINGS | 2, 0, milliseconds);
         if(ready == 0 || ready == -EINTR)
             return std::nullopt;
-        if(ready < 0 || !(descriptor.pollfd.revents & PTOS_POLLIN))
+        if(ready < 0)
         {
             disarm();
             return std::nullopt;
         }
 
-        CUIS_POLL_RESULT result{};
-        CUIS_POLL_COMMIT commit{generation_, reinterpret_cast<uintptr_t>(&result)};
-        const auto bytes = control(CUIS_FD_COMMIT, &commit);
-        if(bytes != sizeof(result) || result.generation != generation_)
+        InputSample sample{};
+        if(descriptors[0].pollfd.revents & PTOS_POLLIN)
         {
-            disarm();
-            return std::nullopt;
+            CUIS_POLL_RESULT result{};
+            CUIS_POLL_COMMIT commit{generation_, reinterpret_cast<uintptr_t>(&result)};
+            const auto bytes = control(CUIS_FD_COMMIT, &commit);
+            if(bytes != sizeof(result) || result.generation != generation_)
+                disarm();
+            else
+            {
+                generation_ = 0;
+                sample.pointer = {result.x, result.y, result.buttons, result.modifiers};
+                sample.buttonChanged = (result.events & CUIS_READY_BUTTON) != 0;
+                sample.notices = (result.events & CUIS_READY_NOTICE) != 0;
+                if(sample.buttonChanged)
+                    buttons_ = result.buttons;
+            }
         }
-        generation_ = 0;
-        const PointerState sample{result.x, result.y, result.buttons, result.modifiers};
-        const bool button = (result.events & CUIS_READY_BUTTON) != 0;
-        if(button)
-            buttons_ = result.buttons;
-        return InputSample{sample, button, (result.events & CUIS_READY_NOTICE) != 0,
-                           (result.events & CUIS_READY_KEY) ? std::optional(result.key) : std::nullopt};
+        else if(descriptors[0].pollfd.revents)
+            disarm();
+
+        if(descriptors[1].pollfd.revents & (PTOS_POLLIN | PTOS_POLLERR))
+        {
+            KBD_STATE state{};
+            const auto bytes = trap_1_wlll(GEMDOS_FREAD32, keyboardFd_, sizeof(state),
+                                          reinterpret_cast<long>(&state));
+            if(bytes == sizeof(state) && kbd_valid_record(&state))
+                sample.keyboard = state;
+            else if(bytes == -EOVERFLOW)
+                sample.keyboardOverflow = true;
+        }
+        if(sample.buttonChanged || sample.notices || sample.keyboard || sample.keyboardOverflow)
+            return sample;
+        return std::nullopt;
     }
 
     std::optional<PointerState> pointer() override
@@ -290,7 +323,7 @@ private:
         CUIS_POLL_REQUEST request{};
         request.size = sizeof(request);
         request.session = ULONG(session_) + 1;
-        request.events = CUIS_READY_BUTTON | CUIS_READY_KEY | CUIS_READY_RECT1 | CUIS_READY_NOTICE;
+        request.events = CUIS_READY_BUTTON | CUIS_READY_RECT1 | CUIS_READY_NOTICE;
         request.button_mask = 1;
         request.button_state = buttons_;
         request.invert = 1;
@@ -339,6 +372,7 @@ private:
     const int32_t session_;
     int32_t waitFd_ = -1;
     int32_t messageFd_ = -1;
+    int32_t keyboardFd_ = -1;
     UQUAD generation_ = 0, binding_ = 0, mailboxBinding_ = 0;
     uint32_t buttons_ = 0;
     ULONG previousWheel_ = 0;

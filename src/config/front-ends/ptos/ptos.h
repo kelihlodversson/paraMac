@@ -1,10 +1,13 @@
 #pragma once
 
 #include "surfaces.h"
+#include <bitset>
 #include <vdriver/vdriver.h>
 
 namespace Executor
 {
+
+namespace Ptos { struct InputSample; }
 
 class PtosVideoDriver final : public VideoDriver
 {
@@ -25,7 +28,7 @@ protected:
 
 private:
     void pumpInput(int milliseconds, bool allowActivation);
-    void updateModifiers(uint32_t modifiers);
+    void updateKeyboard(const Ptos::InputSample& sample);
     void releaseButton();
 
     WindowRect display_ = {};
@@ -33,7 +36,9 @@ private:
     WindowId capture_ = 0;
     WindowId focused_ = 0;
     WindowId requestedFocus_ = 0;
-    uint32_t modifiers_ = 0;
+    std::bitset<128> keys_, armedKeys_;
+    unsigned recovery_ = 0;
+    bool initialKeyboard_ = true;
     int mouseX_ = -1, mouseY_ = -1;
     bool pumping_ = false;
     bool cursorVisible_ = true;

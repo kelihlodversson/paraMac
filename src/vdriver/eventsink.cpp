@@ -104,6 +104,23 @@ void EventSink::keyboardEvent(bool down, unsigned char rawMkvkey)
     });
 }
 
+void EventSink::keyboardState(bool down, unsigned char mkvkey)
+{
+    runOnEmulatorThread([=] {
+        ROMlib_SetKey(ROMlib_right_to_left_key_map(mkvkey), down);
+    });
+}
+
+void EventSink::keyboardReset()
+{
+    runOnEmulatorThread([this] {
+        keytransState = 0;
+        ROMlib_SetAutokey(-1);
+        for(unsigned key = 0; key < 128; key++)
+            ROMlib_SetKey(key, false);
+    });
+}
+
 void EventSink::suspendEvent()
 {
     runOnEmulatorThread([this] {
