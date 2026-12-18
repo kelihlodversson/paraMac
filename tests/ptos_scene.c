@@ -8,6 +8,8 @@
 
 #define REQUIRE(test) do { if(!(test)) { puts("ParaMac scene FAIL: " #test); return 1; } } while(0)
 
+int verify_nonactivating_show(void);
+
 static int paint(short window)
 {
     GRECT bounds, clip;
@@ -44,11 +46,14 @@ int main(void)
     short window, message[8];
     int attempt;
 
-    REQUIRE(appl_init() > 0);
-    REQUIRE(mt_graf_surface_handle(&aes_global) > 0);
     input = Fopen("C:\\INPUT.TST", 0);
     if(input >= 0)
+    {
         REQUIRE(Fclose(input) == 0);
+        REQUIRE(verify_nonactivating_show() == 0);
+    }
+    REQUIRE(appl_init() > 0);
+    REQUIRE(mt_graf_surface_handle(&aes_global) > 0);
     desktop = Fopen(desktop_args[0], 0);
     if(desktop >= 0)
     {
