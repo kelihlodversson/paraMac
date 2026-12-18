@@ -424,6 +424,9 @@ static Boolean OSEventCommon(INTEGER evmask, EventRecord *eventp,
         else
         {
             eventp->what = nullEvent;
+            if(vdriver)
+                if(const auto mods = vdriver->trackingModifiers())
+                    eventp->modifiers = *mods | (LM(MBState) ? btnState : 0);
             retval = false;
         }
     }

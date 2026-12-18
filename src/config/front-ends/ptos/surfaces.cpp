@@ -124,6 +124,12 @@ void RetainedWindows::update()
     const bool fullRefresh = pending_;
     pending_ = false;
     const auto& surfaces = frame_->surfaces;
+    const auto outline = std::ranges::find(surfaces, WindowRole::dragOutline, &WindowSurface::role);
+    if(outline != surfaces.end() || outlineVisible_)
+    {
+        outlineVisible_ = outline != surfaces.end();
+        system_->trackingOutline(outlineVisible_ ? &*outline : nullptr);
+    }
     for(auto it = windows_.begin(); it != windows_.end();)
     {
         const auto surface = std::ranges::find(surfaces, it->first, &WindowSurface::id);

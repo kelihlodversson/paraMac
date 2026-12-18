@@ -9,6 +9,7 @@
 #define REQUIRE(test) do { if(!(test)) { puts("ParaMac scene FAIL: " #test); return 1; } } while(0)
 
 int verify_nonactivating_show(void);
+int verify_tracking_capture(void);
 
 static int paint(short window)
 {
@@ -51,6 +52,7 @@ int main(void)
     {
         REQUIRE(Fclose(input) == 0);
         REQUIRE(verify_nonactivating_show() == 0);
+        REQUIRE(verify_tracking_capture() == 0);
     }
     REQUIRE(appl_init() > 0);
     REQUIRE(mt_graf_surface_handle(&aes_global) > 0);
@@ -90,7 +92,7 @@ int main(void)
     fflush(stdout);
 
     short x = -1, y = -1, buttons = 0;
-    int mac_exited = 0;
+    int mac_exited = 0, raised_during_capture = 0;
     for(;;)
     {
         short key, mx, my, mb, modifiers;
@@ -117,11 +119,20 @@ int main(void)
                 buttons = mb & 1;
                 printf("ParaMac scene: GEM button %d\n", buttons);
             }
-            if(graf_mkstate(&mx, &my, &mb, &modifiers) && (x != mx || y != my))
+            if(graf_mkstate(&mx, &my, &mb, &modifiers))
             {
-                x = mx;
-                y = my;
-                printf("ParaMac scene: pointer %d %d\n", x, y);
+                if(x != mx || y != my)
+                {
+                    x = mx;
+                    y = my;
+                    printf("ParaMac scene: pointer %d %d\n", x, y);
+                }
+                if(!raised_during_capture && x == 300 && y == 112 && (mb & 1) && (modifiers & 4))
+                {
+                    REQUIRE(wind_set_int(window, WF_TOP, 0));
+                    raised_during_capture = 1;
+                    puts("ParaMac scene: GEM activated during capture");
+                }
             }
             fflush(stdout);
         }

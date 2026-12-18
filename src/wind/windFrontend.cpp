@@ -342,4 +342,40 @@ void windowFrontendDragOutline(RgnHandle outline) noexcept
     }
 }
 
+bool windowFrontendRetainsTrackingOutline() noexcept
+{
+    return frontend && windowManagerReady && frontend->retainsTrackingOutline();
+}
+
+bool windowFrontendGrowOutline(Rect bounds) noexcept
+{
+    if(!windowFrontendRetainsTrackingOutline())
+        return false;
+    try
+    {
+        const auto [top, left, bottom, right] = windowRect(bounds);
+        const WindowRect outer{top - 19, left - 1, bottom + 1, right + 1};
+        WindowRegion lines = {
+            {outer.top, outer.left, outer.top + 1, outer.right},
+            {outer.bottom - 1, outer.left, outer.bottom, outer.right},
+            {outer.top + 1, outer.left, outer.bottom - 1, outer.left + 1},
+            {outer.top + 1, outer.right - 1, outer.bottom - 1, outer.right},
+            {top - 1, left, top, right},
+            {bottom - 15, left, bottom - 14, right - 1},
+            {top, right - 15, bottom - 1, right - 14},
+        };
+        if(!dragOutline)
+            dragOutline = WindowSurface{nextId++, WindowRole::dragOutline};
+        dragOutline->contentBounds = outer;
+        dragOutline->structure = std::move(lines);
+        publish();
+        return true;
+    }
+    catch(...)
+    {
+        disconnect();
+        return false;
+    }
+}
+
 }
