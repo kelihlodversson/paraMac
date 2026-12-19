@@ -117,7 +117,7 @@ Boolean Executor::C_TrackGoAway(WindowPtr w, Point p)
 void Executor::C_ZoomWindow(WindowPtr wp, INTEGER part,
                             Boolean front) /* IMIV-50 */
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     RgnHandle behind;
 #if !defined(No_STEF_zoommods)
     Boolean instdstate;

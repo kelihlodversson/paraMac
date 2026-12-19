@@ -86,7 +86,7 @@ void Executor::C_HiliteWindow(WindowPtr w, Boolean flag)
 
 void Executor::C_BringToFront(WindowPtr w)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     WindowPeek wp;
     RgnHandle hidden;
 
@@ -125,7 +125,7 @@ void Executor::C_BringToFront(WindowPtr w)
 
 void Executor::C_SelectWindow(WindowPtr w)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     WindowPtr cactive;
 
     cactive = FrontWindow();
@@ -141,7 +141,7 @@ void Executor::C_SelectWindow(WindowPtr w)
 
 void Executor::C_ShowHide(WindowPtr w, Boolean flag)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     if(flag && !WINDOW_VISIBLE(w))
     {
         WINDOW_VISIBLE(w) = true;
@@ -214,7 +214,7 @@ void Executor::C_ShowHide(WindowPtr w, Boolean flag)
 
 void Executor::C_HideWindow(WindowPtr w)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     WindowPeek nextvis;
 
     if(!w)
@@ -236,7 +236,7 @@ void Executor::C_HideWindow(WindowPtr w)
 
 void Executor::C_ShowWindow(WindowPtr w)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     WindowPeek t;
 
     if(!w)
@@ -261,7 +261,7 @@ void Executor::C_ShowWindow(WindowPtr w)
 
 void Executor::C_SendBehind(WindowPtr w, WindowPtr behind)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     GUEST<WindowPeek> *wpp;
     WindowPeek oldfront, newfront, oldbehind;
     RgnHandle temprgn;

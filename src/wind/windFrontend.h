@@ -11,7 +11,8 @@ namespace Executor
 class WindowUpdateScope
 {
 public:
-    WindowUpdateScope() noexcept;
+    enum Kind { drawing, layout };
+    explicit WindowUpdateScope(Kind kind = drawing) noexcept;
     ~WindowUpdateScope();
 
     WindowUpdateScope(const WindowUpdateScope&) = delete;
@@ -19,6 +20,7 @@ public:
 
 private:
     bool observing_;
+    bool layout_;
 };
 
 class ModalWindowScope
@@ -40,6 +42,7 @@ void windowFrontendClosed(WindowPtr window) noexcept;
 void windowFrontendDamage(WindowRect rect) noexcept;
 void flushWindowFrontend() noexcept;
 void flushWindowFrontendScreenDamage() noexcept;
+bool windowFrontendCanReadScreen() noexcept;
 WindowPtr windowForFrontendId(WindowId id) noexcept;
 WindowId modalWindowFrontendId() noexcept;
 bool windowFrontendCanActivate() noexcept;

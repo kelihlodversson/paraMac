@@ -7,6 +7,7 @@
 #include <vdriver/dirtyrect.h>
 #include <quickdraw/quick.h>
 #include <quickdraw/cquick.h>
+#include <quickdraw/windowRaster.h>
 #include <prefs/prefs.h>
 #include <commandline/flags.h>
 #include <vdriver/autorefresh.h>
@@ -207,7 +208,7 @@ DirtyRects::Rects DirtyRects::getAndClear()
 void Executor::dirty_rect_accrue(int top, int left, int bottom, int right)
 {
     if(bottom <= top || right <= left
-       || ROMlib_refresh)
+       || (ROMlib_refresh && !windowRastersEnabled()))
         return;
 
     /* Note that Executor has touched the screen. */

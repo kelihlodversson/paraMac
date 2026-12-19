@@ -275,7 +275,7 @@ ROMlib_new_window_common(WindowPeek w,
                          INTEGER proc_id, WindowPtr behind,
                          Boolean go_away_flag, LONGINT ref_con)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     WindowPeek t_w;
     AuxWinHandle t_aux_w;
     GrafPtr save_port;
@@ -553,7 +553,7 @@ WindowPtr Executor::C_GetNewWindow(INTEGER wid, void* wst, WindowPtr behind)
 
 void Executor::C_CloseWindow(WindowPtr w)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     WindowPeek wptmp;
     GrafPtr savgp;
 

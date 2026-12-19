@@ -149,8 +149,7 @@ TEST_F(WindowRasterTest, ClipAndCopyBitsUseTheOwningWindowPixels)
     std::vector<uint32_t> screen;
     vdriver->captureARGB(Rect{125, 120, 126, 121}, screen);
     ASSERT_EQ(screen.size(), 1);
-    EXPECT_NE(screen.front(), red);
-    EXPECT_NE(screen.front(), blue);
+    EXPECT_EQ(screen.front(), blue);
 }
 
 TEST_F(WindowRasterTest, HideMoveResizeAndDepthChangeRetainPixels)
@@ -278,6 +277,42 @@ TEST_F(WindowRasterTest, ExplicitDestinationIdentifiesAWindowAtTheSameOrigin)
     CopyBits(PORT_BITS_FOR_COPY(front), PORT_BITS_FOR_COPY(back), &patch, &patch, srcCopy, nullptr);
     EXPECT_EQ(pixel(back, 85, 105), blue);
     EXPECT_EQ(pixel(back, 95, 105), red);
+}
+
+TEST_F(WindowRasterTest, LegacyStoresFollowContentOwnershipWithinOnePackedByte)
+{
+    ASSERT_EQ(SetDepth(LM(MainDevice), 1, 0, 0), noErr);
+    auto back = open({60, 31, 160, 130}, false);
+    const Rect content{0, 0, 90, 90};
+    SetPort(back);
+    PaintRect(&content);
+    auto front = open({85, 43, 175, 145}, false);
+    SetPort(front);
+    PaintRect(&content);
+
+    constexpr int y = 124;
+    constexpr int left = 40;
+    ASSERT_EQ(pixel(back, 44, y), 0xff000000u);
+    ASSERT_EQ(pixel(front, 44, y), 0xff000000u);
+    const auto frameColour = pixel(front, 42, y);
+    const auto pm = GD_PMAP(LM(MainDevice));
+    auto* screen = reinterpret_cast<uint8_t*>(PIXMAP_BASEADDR(pm).get());
+    screen[y * PIXMAP_ROWBYTES(pm) + left / 8] = 0;
+    RGBColor colour;
+    GetCPixel(44 - 43, y - 85, &colour);
+    EXPECT_EQ(argb(colour), 0xffffffffu);
+    flushWindowFrontendScreenDamage();
+
+    EXPECT_EQ(pixel(back, 41, y), 0xffffffffu);
+    EXPECT_EQ(pixel(front, 42, y), frameColour);
+    EXPECT_EQ(pixel(front, 44, y), 0xffffffffu);
+    EXPECT_EQ(pixel(back, 44, y), 0xff000000u);
+
+    HideWindow(front);
+    std::vector<uint32_t> exposed;
+    vdriver->captureARGB(Rect{y, 44, y + 1, 45}, exposed);
+    ASSERT_EQ(exposed.size(), 1);
+    EXPECT_EQ(exposed.front(), 0xff000000u);
 }
 
 }

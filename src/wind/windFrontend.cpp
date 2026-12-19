@@ -9,6 +9,7 @@
 #include <vdriver/dirtyrect.h>
 
 #include <algorithm>
+#include <chrono>
 #include <exception>
 #include <optional>
 #include <unordered_map>
@@ -31,9 +32,11 @@ std::unordered_map<WindowPeek, WindowIdentity> identities;
 std::vector<WindowSurface> menus;
 std::optional<WindowSurface> dragOutline;
 DirtyRects screenDamage;
+std::chrono::steady_clock::time_point nextScreenImport;
 WindowId nextId = 1;
 WindowId menuBarId = 0;
 unsigned updateDepth = 0;
+unsigned layoutDepth = 0;
 bool windowManagerReady = false;
 bool menuBarDrawn = false;
 WindowPtr modalWindow = nullptr;
@@ -129,6 +132,7 @@ void disconnect() noexcept
     frontend.reset();
     previousFrame.reset();
     screenDamage.clear();
+    nextScreenImport = {};
 }
 
 void publish() noexcept
@@ -167,6 +171,8 @@ void publish() noexcept
         {
             if(!surface.visible)
                 continue;
+            if(windowRastersEnabled() && surface.role != WindowRole::menu && surface.role != WindowRole::menuBar)
+                continue;
             WindowRegion damage;
             for(auto rect : surface.structure)
                 for(auto dirty : changed)
@@ -180,6 +186,8 @@ void publish() noexcept
                 frame->damage.push_back({surface.id, std::move(damage)});
         }
 
+        if(windowManagerReady)
+            projectLegacyScreen(*frame, previousFrame.get());
         if(frame->damage.empty() && previousFrame && frame->surfaces == previousFrame->surfaces)
             return;
         if(frontend->present(frame))
@@ -204,9 +212,14 @@ void setWindowFrontend(std::shared_ptr<WindowFrontend> observer)
         publish();
 }
 
-WindowUpdateScope::WindowUpdateScope() noexcept
-    : observing_(bool(frontend))
+WindowUpdateScope::WindowUpdateScope(Kind kind) noexcept
+    : observing_(bool(frontend)), layout_(observing_ && kind == layout)
 {
+    if(layout_)
+    {
+        importLegacyScreen();
+        ++layoutDepth;
+    }
     if(observing_)
         ++updateDepth;
 }
@@ -215,6 +228,8 @@ WindowUpdateScope::~WindowUpdateScope()
 {
     if(!observing_)
         return;
+    if(layout_)
+        --layoutDepth;
     --updateDepth;
     if(!windowManagerReady || !std::uncaught_exceptions())
         publish();
@@ -237,6 +252,7 @@ void resetWindowFrontend(bool ready) noexcept
     menus.clear();
     dragOutline.reset();
     screenDamage.clear();
+    nextScreenImport = {};
     menuBarId = 0;
     menuBarDrawn = false;
     windowManagerReady = ready;
@@ -292,8 +308,26 @@ void flushWindowFrontend() noexcept
 
 void flushWindowFrontendScreenDamage() noexcept
 {
-    if(!screenDamage.empty())
+    if(updateDepth || !frontend)
+        return;
+    bool imported = false;
+    if(windowRastersEnabled())
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if(now >= nextScreenImport)
+        {
+            // Tight Toolbox event loops can poll much faster than the display.
+            nextScreenImport = now + std::chrono::milliseconds(16);
+            imported = importLegacyScreen();
+        }
+    }
+    if(imported || !screenDamage.empty())
         publish();
+}
+
+bool windowFrontendCanReadScreen() noexcept
+{
+    return frontend && windowManagerReady && layoutDepth == 0;
 }
 
 WindowPtr windowForFrontendId(WindowId id) noexcept
@@ -333,6 +367,7 @@ void windowFrontendOpenMenu(Rect bounds) noexcept
         return;
     try
     {
+        importLegacyScreen();
         const auto outer = windowRect(bounds);
         auto menu = rectangularSurface(nextId++, WindowRole::menu, outer);
         // The standard MBDF draws the expanded border plus a one-pixel
@@ -352,7 +387,10 @@ void windowFrontendOpenMenu(Rect bounds) noexcept
 void windowFrontendCloseMenu() noexcept
 {
     if(!menus.empty())
+    {
+        importLegacyScreen();
         menus.pop_back();
+    }
     publish();
 }
 

@@ -109,8 +109,8 @@ bool PtosVideoDriver::setMode(int width, int height, int bpp, bool grayscale)
         setWindowFrontend(windows_);
     }
 
-    // Keep a guest screen bitmap for the Window Manager's coordinate system.
-    // CDIS reads the converted contents of the independent window rasters.
+    // The logical Macintosh screen lives in guest memory. CDIS reads the
+    // independent window rasters and the guest menu layers.
     if(!width)
         width = this->width() ? this->width() : std::min(display_.right, 4095);
     if(!height)
@@ -120,6 +120,7 @@ bool PtosVideoDriver::setMode(int width, int height, int bpp, bool grayscale)
     if(width > 4095 || height > 32766 || !isAcceptableMode(width, height, bpp, grayscale))
         return false;
     framebuffer_ = Framebuffer(width, height, bpp);
+    std::fill_n(framebuffer_.data.get(), size_t(framebuffer_.rowBytes) * height, 0);
     framebuffer_.grayscale = grayscale;
     return true;
 }

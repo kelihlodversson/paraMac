@@ -440,7 +440,7 @@ void Executor::C_CalcVisBehind(WindowPeek w, RgnHandle clobbered)
 
 void Executor::C_DrawNew(WindowPeek w, Boolean flag)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     RgnHandle r1, r2;
 
     r1 = NewRgn();

@@ -53,8 +53,8 @@ hide preserve the pixels. Resize preserves the overlap in content
 coordinates and initializes the newly allocated area with the window
 background. Palette updates repaint the affected mappings and depth
 changes convert the retained pixels. CDIS applies physical occlusion and
-composes the surfaces with native windows. Direct access to the guest
-`screenBits` bitmap is tracked in M8.
+composes the surfaces with native windows. See [the legacy framebuffer
+contract](ptos-m8.md) for direct access to the guest screen.
 
 CUIS currently provides global show and raise operations. ParaMac raises a
 new guest front only if its previous front window still leads the global

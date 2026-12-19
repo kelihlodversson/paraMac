@@ -107,7 +107,8 @@ void Executor::canonicalize_bogo_map(const BitMap *bogo_map, PixMap **canonical_
 
             canonical->vRes = canonical->hRes = 72 << 16;
 
-            gd_pmap = GD_PMAP(LM(TheGDevice));
+            const auto device = windowRastersEnabled() ? LM(MainDevice).get() : LM(TheGDevice).get();
+            gd_pmap = GD_PMAP(device);
             if(canonical->baseAddr == PIXMAP_BASEADDR(gd_pmap))
             {
                 pixmap_set_pixel_fields(canonical, PIXMAP_PIXEL_SIZE(gd_pmap));
@@ -436,6 +437,7 @@ void Executor::ROMlib_bogo_stdbits(BitMap *src_bogo_map, BitMap *dst_bogo_map,
 
     ROMlib_real_copy_bits(src, dst, src_rect, dst_rect, mode, mask);
 
+    importLegacyScreenCopy(*dst, *dst_rect);
     canonicalize_bogo_map_cleanup(src_bogo_map, &cleanup_info[0]);
     canonicalize_bogo_map_cleanup(dst_bogo_map, &cleanup_info[1]);
 }
@@ -561,7 +563,9 @@ ROMlib_real_copy_bits_helper(PixMap *src, PixMap *dst,
 
     // A pixmap copy transfers its own colours. Foreground/background
     // substitution is for monochrome sources such as text and masks.
-    if(mode == srcCopy && src->pixelSize > 1 && (isWindowRaster(src) || isWindowRaster(dst)))
+    if(mode == srcCopy && src->pixelSize > 1
+       && (isWindowRaster(src) || isWindowRaster(dst)
+           || (windowRastersEnabled() && (active_screen_addr_p(src) || active_screen_addr_p(dst)))))
         pixmap_black_white(dst, &fg_color, &bk_color);
 
     if(dst_depth == 1)
@@ -789,7 +793,7 @@ ROMlib_real_copy_bits(PixMap *src, PixMap *dst,
 {
     bool shrink_first_p;
     Rect clippedSource, clippedDestination;
-    if(isWindowRaster(src))
+    if(isWindowRaster(src) || (windowRastersEnabled() && active_screen_addr_p(src)))
     {
         if(!SectRect(src_rect, &src->bounds, &clippedSource))
             return;
@@ -814,6 +818,8 @@ ROMlib_real_copy_bits(PixMap *src, PixMap *dst,
             dst_rect = &clippedDestination;
         }
     }
+    prepareWindowRaster(*src, *src_rect);
+    prepareWindowRaster(*dst, *dst_rect);
 
     if(src->pixelSize == dst->pixelSize)
         shrink_first_p = false;

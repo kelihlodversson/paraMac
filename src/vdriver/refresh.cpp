@@ -13,6 +13,8 @@
 #include <OSEvent.h>
 #include <time/syncint.h>
 #include <quickdraw/cquick.h>
+#include <quickdraw/windowRaster.h>
+#include <wind/windFrontend.h>
 #include <base/traps.impl.h>
 
 using namespace Executor;
@@ -25,6 +27,13 @@ static void flush_shadow_screen();
 static void C_handle_refresh()
 {
     static bool busy_p = false;
+
+    if(windowRastersEnabled())
+    {
+        PrimeTime((QElemPtr)&refresh_tm_task, 100);
+        flushWindowFrontendScreenDamage();
+        return;
+    }
 
     /* If refresh is off, see if we need to turn it on. */
     if(!ROMlib_refresh && do_autorefresh_p && autodetect_refresh())
