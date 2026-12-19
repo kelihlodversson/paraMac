@@ -503,10 +503,12 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     key_edge(qmp, "ctrl", False)
     wait(lambda _: colours((370, 171))[(370, 171)] == (255, 0, 0))
     assert "ParaMac scene: GEM button" not in log(), "Drag leaked button input to GEM"
-    red_activations = stage_count(21)
     tap(370, 171)
     stage(24, 2)
-    stage(21, red_activations + 1)
+    # A short suspension can preserve the highlight. Wait for the
+    # Window Manager's active title stripe before hitting the grow area.
+    red_stripe = (417, 110)
+    wait(lambda _: colours(red_stripe)[red_stripe] == (170, 170, 170))
 
     move(438, 268)
     button(True)
@@ -536,10 +538,10 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     wait(lambda output: output.count("ParaMac scene: GEM button 0") > gem_releases)
     assert stage_count(40) == 1, "GEM key reached the Mac"
 
-    blue_activations = stage_count(22)
     tap(380, 212)
     stage(24, 3)
-    stage(22, blue_activations + 1)
+    blue_stripe = (395, 143)
+    wait(lambda _: colours(blue_stripe)[blue_stripe] == (170, 170, 170))
     move(405, 146)
     button(True)
     stage(66)
