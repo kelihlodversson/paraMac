@@ -69,7 +69,8 @@ def run(target, prefix, kernel, executor, work):
         qemu, stdout=qemu_log, stderr=subprocess.STDOUT
     ) as process:
         try:
-            deadline = time.monotonic() + 120
+            # The m68k fixture boots and launches six ELF processes under TCG.
+            deadline = time.monotonic() + (300 if target == "m68k" else 120)
             while time.monotonic() < deadline and process.poll() is None:
                 if serial.exists():
                     output = serial.read_text(errors="replace")
