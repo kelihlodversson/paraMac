@@ -31,14 +31,26 @@ framebuffer, input, menus, and the native TeraDesk document association.
 ## Direct 68k guest execution
 
 Direct execution of Macintosh instructions remains part of
-[M9](https://github.com/kelihlodversson/pt-executor/issues/9). pTOS exposes
-process-local A-line dispatch through
-[`Psetunimpl`](https://github.com/kelihlodversson/pTOS/blob/beb1cdc614ff7d2f452081badde91008623a8867/doc/psetunimpl.txt).
-Its user handler can forward Macintosh traps to ParaMac. Regular
-68k memory instructions also access absolute low-memory addresses such as
-`KeyMap` at `0x174`. The current public pTOS mapping ABI starts its
-m68k private low window at `0x6000`. The range holding those Macintosh
-globals is reserved for the kernel and null guard. The interpreter keeps
-these globals in process-owned backing through its address translation.
-A direct backend needs an equivalent private guest view and a strategy for
-entering executable guest code and returning through Toolbox callbacks.
+[M9](https://github.com/kelihlodversson/pt-executor/issues/9). A hybrid
+backend can use the current pTOS mapping ABI. ParaTOS keeps guest low
+memory in a private buffer and uses identity-mapped RAM from `0x10000`.
+OrthoTOS runs ordinary PRG code on the CPU and switches to Musashi on
+`Super()` and `Supexec()`. Musashi looks up selected low addresses in
+per-image storage. The upper application mappings are shared across the
+switch. [ParaTOS memory](https://github.com/SapionAps/ParaTos/blob/953e9dd2a037a0c3639d16d6fe2c2f9deda5b79d/host/ptos/memory.c),
+[OrthoTOS CPU bridge](https://github.com/SapionAps/ParaTos/blob/953e9dd2a037a0c3639d16d6fe2c2f9deda5b79d/host/orthotos/virtual_cpu.c).
+
+ParaMac can use the same split with syn68k. A first native execution path
+can enter an explicitly selected guest routine in executable memory,
+share its ordinary RAM and stack with syn68k, and use process-local
+`Psetunimpl` A-line dispatch for Toolbox calls. The transition must
+preserve the guest registers, condition codes, stack and continuation,
+including across Toolbox callbacks. [pTOS trap ABI](https://github.com/kelihlodversson/pTOS/blob/beb1cdc614ff7d2f452081badde91008623a8867/doc/psetunimpl.txt).
+
+Classic Macintosh code can read or write globals such as `KeyMap` at
+`0x174` with ordinary instructions. Those accesses have no `Super()`
+boundary and do not enter the A-line handler. Code that can touch such
+addresses must reach the interpreter or another translated path before
+the access. ParaMac's `LM()` and both guest CPU cores must continue to
+see the same low-memory backing. The current host build uses syn68k for
+all 68k guest code.
