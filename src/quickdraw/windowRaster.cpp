@@ -4,12 +4,14 @@
 #include <quickdraw/rgbutil.h>
 #include <wind/wind.h>
 #include <wind/windFrontend.h>
+#include <vdriver/vdriver.h>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <ranges>
 
 namespace Executor
 {
@@ -72,14 +74,29 @@ const rgb_spec_t& directFormat(int depth)
     return depth == 16 ? mac_16bpp_rgb_spec : mac_32bpp_rgb_spec;
 }
 
-uint32_t readPixel(const Raster& raster, int x, int y)
+struct PixelRows
 {
-    const auto* row = reinterpret_cast<const uint8_t*>(raster.data.get())
-        + size_t(y - raster.bounds.top) * raster.stride;
-    const int bit = (x - raster.bounds.left) * raster.depth;
-    if(raster.depth <= 8)
-        return (row[bit / 8] >> (8 - raster.depth - bit % 8)) & ((1u << raster.depth) - 1);
-    if(raster.depth == 16)
+    uint8_t* data;
+    WindowRect bounds;
+    int stride;
+    int depth;
+
+    uint8_t* row(int y) const { return data + size_t(y - bounds.top) * stride; }
+    int bit(int x) const { return (x - bounds.left) * depth; }
+};
+
+PixelRows rowsOf(const Raster& raster)
+{
+    return {reinterpret_cast<uint8_t*>(raster.data.get()), raster.bounds, raster.stride, raster.depth};
+}
+
+uint32_t readPixel(PixelRows rows, int x, int y)
+{
+    const auto* row = rows.row(y);
+    const int bit = rows.bit(x);
+    if(rows.depth <= 8)
+        return (row[bit / 8] >> (8 - rows.depth - bit % 8)) & ((1u << rows.depth) - 1);
+    if(rows.depth == 16)
     {
         uint16_t pixel;
         std::memcpy(&pixel, row + bit / 8, sizeof(pixel));
@@ -90,18 +107,17 @@ uint32_t readPixel(const Raster& raster, int x, int y)
     return pixel;
 }
 
-void writePixel(Raster& raster, int x, int y, uint32_t pixel)
+void writePixel(PixelRows rows, int x, int y, uint32_t pixel)
 {
-    auto* row = reinterpret_cast<uint8_t*>(raster.data.get())
-        + size_t(y - raster.bounds.top) * raster.stride;
-    const int bit = (x - raster.bounds.left) * raster.depth;
-    if(raster.depth <= 8)
+    auto* row = rows.row(y);
+    const int bit = rows.bit(x);
+    if(rows.depth <= 8)
     {
-        const int shift = 8 - raster.depth - bit % 8;
-        const auto mask = ((1u << raster.depth) - 1) << shift;
+        const int shift = 8 - rows.depth - bit % 8;
+        const auto mask = ((1u << rows.depth) - 1) << shift;
         row[bit / 8] = (row[bit / 8] & ~mask) | ((pixel << shift) & mask);
     }
-    else if(raster.depth == 16)
+    else if(rows.depth == 16)
     {
         const auto word = uint16_t(pixel);
         std::memcpy(row + bit / 8, &word, sizeof(word));
@@ -112,7 +128,7 @@ void writePixel(Raster& raster, int x, int y, uint32_t pixel)
 
 RGBColor decode(const Raster& raster, int x, int y)
 {
-    const auto pixel = readPixel(raster, x, y);
+    const auto pixel = readPixel(rowsOf(raster), x, y);
     if(raster.depth <= 8)
         return raster.colours[pixel];
     const auto& format = directFormat(raster.depth);
@@ -160,6 +176,210 @@ bool matchesPort(GrafPtr port, const BitMap* original, const PixMap* logical = n
     return pixmap && (logical == pixmap || original == reinterpret_cast<const BitMap*>(pixmap));
 }
 
+void markDirty(Raster& raster, WindowRect rect)
+{
+    if(raster.dirty)
+    {
+        const auto old = *raster.dirty;
+        rect = {std::min(old.top, rect.top), std::min(old.left, rect.left),
+                std::max(old.bottom, rect.bottom), std::max(old.right, rect.right)};
+    }
+    raster.dirty = rect;
+}
+
+// Each scanline partitions the guest screen by the frontmost Macintosh
+// surface. GEM stacking and occlusion never enter this map.
+enum class ScreenLayer { desktop, frame, content, overlay };
+
+struct ScreenSpan
+{
+    int left, right;
+    ScreenLayer layer;
+    WindowPtr window = nullptr;
+};
+
+struct LegacyScreen
+{
+    PixelRows pixels{};
+    std::vector<uint8_t> shadow;
+    std::vector<uint8_t> desktop;
+    std::vector<std::vector<ScreenSpan>> spans;
+
+    PixelRows shadowRows() { return {shadow.data(), pixels.bounds, pixels.stride, pixels.depth}; }
+    PixelRows desktopRows() { return {desktop.data(), pixels.bounds, pixels.stride, pixels.depth}; }
+};
+
+LegacyScreen legacyScreen;
+
+void copySpan(PixelRows dst, int x, int y, PixelRows src, int srcX, int srcY, int count)
+{
+    // Both sides use the same guest pixel format, including palette indices.
+    while(count && (dst.bit(x) % 8 || src.bit(srcX) % 8))
+    {
+        writePixel(dst, x++, y, readPixel(src, srcX++, srcY));
+        --count;
+    }
+    const int bytes = count * dst.depth / 8;
+    if(bytes)
+        std::memcpy(dst.row(y) + dst.bit(x) / 8, src.row(srcY) + src.bit(srcX) / 8, bytes);
+    const int copied = bytes * 8 / dst.depth;
+    for(int i = copied; i < count; ++i)
+        writePixel(dst, x + i, y, readPixel(src, srcX + i, srcY));
+}
+
+void overlayRegion(const WindowRegion& region, ScreenLayer layer, WindowPtr window)
+{
+    std::vector<ScreenSpan> updated;
+    for(const auto rect : region)
+    {
+        const auto clip = intersect(rect, legacyScreen.pixels.bounds);
+        if(!valid(clip))
+            continue;
+        const ScreenSpan cover{clip.left, clip.right, layer, window};
+        for(int y = clip.top; y < clip.bottom; ++y)
+        {
+            auto& row = legacyScreen.spans[y];
+            updated.clear();
+            for(const auto span : row)
+            {
+                if(span.right <= clip.left || span.left >= clip.right)
+                    updated.push_back(span);
+                else
+                {
+                    if(span.left < clip.left)
+                        updated.push_back({span.left, clip.left, span.layer, span.window});
+                    if(span.left <= clip.left)
+                        updated.push_back(cover);
+                    if(span.right > clip.right)
+                        updated.push_back({clip.right, span.right, span.layer, span.window});
+                }
+            }
+            row.swap(updated);
+        }
+    }
+}
+
+bool sameScreenLayout(const WindowSurface& a, const WindowSurface& b)
+{
+    return a.id == b.id && a.role == b.role && a.visible == b.visible
+        && (!a.visible || (a.contentBounds == b.contentBounds && a.structure == b.structure
+                           && a.content == b.content));
+}
+
+void projectScreenRect(WindowRect rect, WindowPtr only = nullptr)
+{
+    const auto screen = legacyScreen.pixels;
+    const auto shadow = legacyScreen.shadowRows();
+    const auto desktop = legacyScreen.desktopRows();
+    rect = intersect(rect, screen.bounds);
+    for(int y = rect.top; y < rect.bottom; ++y)
+        for(const auto span : legacyScreen.spans[y])
+        {
+            const int left = std::max(span.left, rect.left);
+            const int right = std::min(span.right, rect.right);
+            if(left >= right)
+                continue;
+            if(span.layer == ScreenLayer::overlay || (only && span.window != only))
+                continue;
+            auto source = desktop;
+            const auto it = rasters.find(span.window);
+            if(it != rasters.end() && it->second.data && it->second.depth == screen.depth)
+            {
+                const auto& raster = it->second;
+                const auto bounds = screenBounds(span.window, raster);
+                if(y >= bounds.top && y < bounds.bottom && left >= bounds.left && right <= bounds.right)
+                {
+                    source = rowsOf(raster);
+                    source.bounds = bounds;
+                }
+            }
+            copySpan(screen, left, y, source, left, y, right - left);
+            copySpan(shadow, left, y, screen, left, y, right - left);
+        }
+}
+
+bool importScreenRect(WindowRect rect)
+{
+    const auto screen = legacyScreen.pixels;
+    if(!screen.data || !windowFrontendCanReadScreen() || screen.data != vdriver->framebuffer())
+        return false;
+    const auto shadow = legacyScreen.shadowRows();
+    const auto desktop = legacyScreen.desktopRows();
+    rect = intersect(rect, screen.bounds);
+    if(!valid(rect))
+        return false;
+    if(rect == screen.bounds
+       && !std::memcmp(screen.data, shadow.data, legacyScreen.shadow.size()))
+        return false;
+
+    bool damaged = false;
+    for(int y = rect.top; y < rect.bottom; ++y)
+    {
+        const int first = screen.bit(rect.left) / 8;
+        const int last = (screen.bit(rect.right) + 7) / 8;
+        if(!std::memcmp(screen.row(y) + first, shadow.row(y) + first, last - first))
+            continue;
+        for(const auto span : legacyScreen.spans[y])
+        {
+            const int left = std::max(span.left, rect.left);
+            const int right = std::min(span.right, rect.right);
+            if(left >= right)
+                continue;
+            if(span.layer == ScreenLayer::desktop)
+                copySpan(desktop, left, y, screen, left, y, right - left);
+            if(span.layer == ScreenLayer::frame)
+                copySpan(screen, left, y, shadow, left, y, right - left);
+            if(span.layer == ScreenLayer::content)
+            {
+                const auto it = rasters.find(span.window);
+                if(it != rasters.end() && it->second.data && it->second.depth == screen.depth)
+                {
+                    auto& raster = it->second;
+                    const auto bounds = screenBounds(span.window, raster);
+                    const auto clip = intersect(bounds, {y, left, y + 1, right});
+                    auto dst = rowsOf(raster);
+                    dst.bounds = bounds;
+                    int firstChanged = clip.right;
+                    int lastChanged = clip.left;
+                    if(valid(clip))
+                        for(int x = clip.left; x < clip.right; ++x)
+                        {
+                            const auto pixel = readPixel(screen, x, y);
+                            if(pixel != readPixel(shadow, x, y))
+                            {
+                                writePixel(dst, x, y, pixel);
+                                firstChanged = std::min(firstChanged, x);
+                                lastChanged = x + 1;
+                            }
+                        }
+                    if(firstChanged < lastChanged)
+                    {
+                        markDirty(raster, offset({y, firstChanged, y + 1, lastChanged},
+                                                 raster.bounds.left - bounds.left,
+                                                 raster.bounds.top - bounds.top));
+                        damaged = true;
+                    }
+                }
+            }
+            copySpan(shadow, left, y, screen, left, y, right - left);
+        }
+        // Padding is outside the visible pixel coordinates.
+        if(rect.right == screen.bounds.right)
+        {
+            const int bits = screen.bit(rect.right);
+            const int end = (bits + 7) / 8;
+            if(bits % 8)
+            {
+                const auto padding = uint8_t(0xff >> (bits % 8));
+                shadow.row(y)[end - 1] = (shadow.row(y)[end - 1] & ~padding)
+                    | (screen.row(y)[end - 1] & padding);
+            }
+            std::memcpy(shadow.row(y) + end, screen.row(y) + end, screen.stride - end);
+        }
+    }
+    return damaged;
+}
+
 }
 
 void enableWindowRasters(bool on)
@@ -174,8 +394,82 @@ bool windowRastersEnabled()
     return enabled;
 }
 
+bool importLegacyScreen()
+{
+    return importScreenRect(legacyScreen.pixels.bounds);
+}
+
+void importLegacyScreenCopy(const PixMap& pixmap, const Rect& rect)
+{
+    if(enabled && active_screen_addr_p(&pixmap))
+        importScreenRect(offset(rectOf(rect), -pixmap.bounds.left, -pixmap.bounds.top));
+}
+
+void projectLegacyScreen(const WindowFrame& frame, const WindowFrame* previous)
+{
+    if(!enabled || !LM(MainDevice))
+        return;
+    const auto* map = (*GD_PMAP(LM(MainDevice))).get();
+    PixelRows screen{reinterpret_cast<uint8_t*>(map->baseAddr.get()), rectOf(map->bounds),
+                     PIXMAP_ROWBYTES(GD_PMAP(LM(MainDevice))), map->pixelSize};
+    if(!screen.data || !valid(screen.bounds))
+        return;
+    const auto old = legacyScreen.pixels;
+    const bool newMode = screen.data != old.data || screen.bounds != old.bounds
+        || screen.stride != old.stride || screen.depth != old.depth;
+    if(newMode)
+    {
+        const auto size = size_t(screen.stride) * (screen.bounds.bottom - screen.bounds.top);
+        legacyScreen.pixels = screen;
+        legacyScreen.shadow.assign(screen.data, screen.data + size);
+        legacyScreen.desktop = legacyScreen.shadow;
+    }
+
+    const auto layers = std::views::filter([](const WindowSurface& surface) {
+        return surface.visible && surface.role != WindowRole::dragOutline;
+    });
+    if(newMode || !previous
+       || !std::ranges::equal(frame.surfaces | layers, previous->surfaces | layers, sameScreenLayout))
+    {
+        // The main device begins at (0,0). Rebuild coverage on geometry or
+        // stacking changes. Ordinary drawing only projects the damage below.
+        legacyScreen.spans.assign(screen.bounds.bottom, {{screen.bounds.left, screen.bounds.right,
+                                                         ScreenLayer::desktop}});
+        for(const auto& surface : frame.surfaces | layers | std::views::reverse)
+        {
+            if(surface.role == WindowRole::menu || surface.role == WindowRole::menuBar)
+                overlayRegion(surface.structure, ScreenLayer::overlay, nullptr);
+            else
+            {
+                const auto window = windowForFrontendId(surface.id);
+                overlayRegion(surface.structure, ScreenLayer::frame, window);
+                overlayRegion(surface.content, ScreenLayer::content, window);
+            }
+        }
+        projectScreenRect(screen.bounds);
+        return;
+    }
+    for(const auto& damage : frame.damage)
+        if(const auto window = windowForFrontendId(damage.id))
+            for(auto rect : damage.region)
+                projectScreenRect(rect, window);
+}
+
+void prepareWindowRaster(const PixMap& pixmap, const Rect& rect)
+{
+    if(!enabled || !windowFrontendCanReadScreen())
+        return;
+    const auto it = rasterForPixels(pixmap);
+    if(it == rasters.end())
+        return;
+    const auto bounds = screenBounds(it->first, it->second);
+    const auto global = offset(rectOf(rect), bounds.left - pixmap.bounds.left, bounds.top - pixmap.bounds.top);
+    importScreenRect(intersect(global, bounds));
+}
+
 void resetWindowRasters()
 {
+    legacyScreen = {};
     rasters.clear();
 }
 
@@ -237,8 +531,8 @@ void updateWindowRaster(WindowPtr window)
         {
             uint32_t pixel = fill;
             if(x >= overlap.left && x < overlap.right && y >= overlap.top && y < overlap.bottom)
-                pixel = old.depth == depth ? readPixel(old, x, y) : encode(next, decode(old, x, y));
-            writePixel(next, x, y, pixel);
+                pixel = old.depth == depth ? readPixel(rowsOf(old), x, y) : encode(next, decode(old, x, y));
+            writePixel(rowsOf(next), x, y, pixel);
         }
     next.dirty = bounds;
     old = std::move(next);
@@ -320,6 +614,8 @@ void clipWindowRaster(RgnHandle region, const PixMap& pixmap)
     RectRgn(clip, &pixmap.bounds);
     SectRgn(region, clip, region);
     DisposeRgn(clip);
+    if(!EmptyRgn(region))
+        prepareWindowRaster(pixmap, (*region)->rgnBBox);
 }
 
 void damageWindowRaster(const PixMap& pixmap, const Rect& rect)
@@ -334,13 +630,7 @@ void damageWindowRaster(const PixMap& pixmap, const Rect& rect)
                                    raster.bounds.top - pixmap.bounds.top), raster.bounds);
     if(!valid(clipped))
         return;
-    if(raster.dirty)
-    {
-        const auto old = *raster.dirty;
-        clipped = {std::min(old.top, clipped.top), std::min(old.left, clipped.left),
-                   std::max(old.bottom, clipped.bottom), std::max(old.right, clipped.right)};
-    }
-    raster.dirty = clipped;
+    markDirty(raster, clipped);
     flushWindowFrontend();
 }
 
@@ -388,7 +678,13 @@ std::optional<RGBColor> readWindowPortPixel(GrafPtr port, int h, int v)
     const auto bounds = offset(screenBounds(w, raster), PORT_BOUNDS(port).left, PORT_BOUNDS(port).top);
     if(h < bounds.left || h >= bounds.right || v < bounds.top || v >= bounds.bottom)
         return RGBColor{};
-    return decode(raster, h - bounds.left + raster.bounds.left, v - bounds.top + raster.bounds.top);
+    const int x = h - PORT_BOUNDS(port).left;
+    const int y = v - PORT_BOUNDS(port).top;
+    const bool imported = importScreenRect({y, x, y + 1, x + 1});
+    const auto colour = decode(raster, h - bounds.left + raster.bounds.left, v - bounds.top + raster.bounds.top);
+    if(imported)
+        flushWindowFrontend();
+    return colour;
 }
 
 }

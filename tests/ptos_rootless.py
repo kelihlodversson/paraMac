@@ -171,22 +171,30 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
         blue_only, moved, last = (388, 212), (359, 333), (426, 376)
         patch, moved_patch = (300, 215), (390, 348)
         green = lambda pixel: pixel and pixel[1] > 100 and max(pixel[0], pixel[2]) < 40
+        magenta, white = (255, 0, 255), (255, 255, 255)
+        readback, writeback, edge, rgb555 = (373, 208), (100, 113), (238, 243), (348, 330)
+        gem_desktop = (291, 133)
 
-        def scene(number, green_overlap=False, **checks):
+        def scene(number, green_overlap=False, exact=None, **checks):
             def at_stage(output):
                 stages = re.findall(r"^\s*SysBeep\(\s*(\d+)\s*\)", output, re.MULTILINE)
                 if not stages or int(stages[-1]) != number:
                     return False
-                pixels = colours(red_only, gem_only, all_three, blue_only, moved, last, patch, moved_patch)
-                return (pixels.get(red_only) == red and green(pixels.get(gem_only))
+                expected = {red_only: red}
+                expected.update(exact or {})
+                pixels = colours(gem_only, all_three, blue_only, moved, last, patch, moved_patch,
+                                 gem_desktop, *expected)
+                return (all(pixels.get(point) == value for point, value in expected.items())
+                        and green(pixels.get(gem_only)) and green(pixels.get(gem_desktop))
                         and (not green_overlap or green(pixels.get(all_three)))
                         and (not checks.get("original") or pixels.get(patch) == red)
                         and (not checks.get("moved") or pixels.get(moved_patch) == red)
-                        and all(pixels.get(point) == blue if expected else pixels.get(point) != blue
-                                for point, expected in ((all_three, checks.get("overlap", False)),
-                                                        (blue_only, checks.get("original", False)),
-                                                        (moved, checks.get("moved", False)),
-                                                        (last, checks.get("moved", False)))))
+                        and all((pixels.get(point) == blue) == shows_blue
+                                for point, shows_blue in ((all_three, checks.get("overlap", False)),
+                                                          (blue_only, checks.get("original", False)),
+                                                          (moved, checks.get("moved", False)),
+                                                          (last, checks.get("moved", False)))
+                                if point not in expected))
             wait(at_stage)
             print(f"{target}: window scene stage {number} verified", flush=True)
 
@@ -217,12 +225,15 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
                 return
             scene(11, green_overlap=True)
             scene(12, overlap=True, original=True)
+            scene(17, original=True, exact={all_three: magenta})
+            scene(18, original=True, exact={all_three: magenta, readback: magenta, writeback: magenta})
             if screenshot:
                 shutil.copyfile(capture, screenshot)
-            scene(13, green_overlap=True)
-            scene(14, overlap=True, original=True)
-            scene(15, green_overlap=True, moved=True)
+            scene(13, green_overlap=True, exact={edge: red, writeback: magenta})
+            scene(14, original=True, exact={all_three: magenta, edge: magenta})
+            scene(15, green_overlap=True, moved=True, exact={rgb555: (0, 255, 0)})
             scene(16, green_overlap=True)
+            scene(19, green_overlap=True, exact={red_only: white, (89, 91): (0, 0, 0)})
             wait(lambda output: "ParaMac scene: guest exited" in output
                  and (pixels := colours(red_only, gem_only)).get(red_only) != red
                  and green(pixels.get(gem_only)))
@@ -586,9 +597,13 @@ def verify_menus(target, qmp, log, wait, colours, screenshot, capture):
     move(19, 9)
     button_edge(qmp, True)
     wait(lambda _: colours(menu)[menu] != before)
-    move(45, 43)
     submenu = tuple((x, y) for x in range(139, 158, 2) for y in range(32, 54, 2))
-    wait(lambda _: any(pixel == (0, 0, 0) for pixel in colours(*submenu).values()))
+    # The Red document's title bar is behind the submenu. Require a new
+    # black pixel so its existing lettering cannot satisfy the wait.
+    before_submenu = colours(*submenu)
+    move(45, 43)
+    wait(lambda _: any(pixel == (0, 0, 0) and before_submenu[point] != pixel
+                       for point, pixel in colours(*submenu).items()))
     move(162, 46)
     if screenshot:
         colours(menu)

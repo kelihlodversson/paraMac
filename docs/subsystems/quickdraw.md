@@ -49,6 +49,11 @@ The resulting damage is associated with that window when the outer drawing
 operation completes. CDIS performs physical occlusion. See
 [ptOS rootless windows](../ptos-m3.md).
 
+The pTOS front-end mirrors visible Macintosh windows into a guest-only
+[logical screen](../ptos-m8.md). Direct screen writes are reconciled with
+the owning window's raster. Explicit screen copies use this logical
+screen for their global coordinates.
+
 **Fonts**: `font.cpp` and `qText.cpp` implement font rendering. Executor ships a set of
 bitmap fonts in the bundled System resource file. `fontIMVI.cpp` handles the Font
 Manager IM VI interface.

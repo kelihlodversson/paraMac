@@ -486,7 +486,7 @@ static void gd_update_all_ports(GDHandle gdh, GUEST<Ptr> oldBaseAddr, Rect oldGD
 
 void Executor::gd_vdriver_mode_changed()
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     PixMapHandle gd_pixmap = GD_PMAP(LM(MainDevice));
 
     GUEST<Ptr> oldBase = PIXMAP_BASEADDR(gd_pixmap);    // store this pointer as GUEST<Ptr> because we might be changing memory mappings
@@ -505,7 +505,7 @@ void Executor::gd_vdriver_mode_changed()
 OSErr Executor::C_SetDepth(GDHandle gdh, INTEGER bpp, INTEGER which_flags,
                            INTEGER flags)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     if(gdh != LM(MainDevice))
     {
         warning_unexpected("Setting the depth of a device not the screen; "

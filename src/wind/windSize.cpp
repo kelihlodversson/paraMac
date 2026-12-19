@@ -30,7 +30,7 @@ using namespace Executor;
 
 void Executor::C_MoveWindow(WindowPtr wp, INTEGER h, INTEGER v, Boolean front)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     GrafPtr gp;
     RgnHandle movepart, updatepart, behindpart;
     Rect r;
@@ -298,7 +298,7 @@ LONGINT Executor::C_GrowWindow(WindowPtr w, Point startp, const Rect *rp)
 void Executor::C_SizeWindow(WindowPtr w, INTEGER width, INTEGER height,
                             Boolean flag)
 {
-    WindowUpdateScope update;
+    WindowUpdateScope update(WindowUpdateScope::layout);
     if(width || height)
     {
         if(WINDOW_VISIBLE(w))

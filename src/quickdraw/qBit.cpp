@@ -44,6 +44,10 @@ void Executor::C_CopyBits(BitMap *src_bitmap, BitMap *dst_bitmap,
                           sizeof(BitMap))));
     if(const auto destination = windowRasterPortForBitmap(dst_bitmap))
         dst_is_theport_p = destination == qdGlobals().thePort;
+    else if(windowRastersEnabled() && active_screen_addr_p(dst_bitmap)
+            && dst_bitmap != &qdGlobals().thePort->portBits
+            && EqualRect(&dst_bitmap->bounds, &PIXMAP_BOUNDS(GD_PMAP(LM(MainDevice)))))
+        dst_is_theport_p = false;
 
     if(dst_is_theport_p)
     {

@@ -16,6 +16,9 @@ void closeWindowRaster(WindowPtr window);
 void updateWindowRaster(WindowPtr window);
 bool hasWindowRaster(WindowPtr window);
 void refreshWindowRasters();
+bool importLegacyScreen();
+void importLegacyScreenCopy(const PixMap& pixmap, const Rect& rect);
+void projectLegacyScreen(const WindowFrame& frame, const WindowFrame* previous);
 
 // Draw with the Window Manager port into this window's backing. Ordinary
 // application and GWorld ports are resolved independently of this scope.
@@ -35,6 +38,7 @@ private:
 PixMap* redirectWindowPixmap(PixMap* logical, const BitMap* original, PixMap& local);
 WindowPtr windowRasterPortForBitmap(const BitMap* bitmap);
 bool isWindowRaster(const PixMap* pixmap);
+void prepareWindowRaster(const PixMap& pixmap, const Rect& rect);
 void clipWindowRaster(RgnHandle region, const PixMap& pixmap);
 void damageWindowRaster(const PixMap& pixmap, const Rect& rect);
 std::optional<WindowRect> takeWindowRasterDamage(WindowPtr window);
