@@ -311,6 +311,10 @@ def verify_teradesk(qmp, log, wait, colours, screenshot, capture):
     wait(lambda _: colours(red, blue) == {red: (255, 0, 0), blue: (0, 0, 255)})
     if screenshot:
         shutil.copyfile(capture, screenshot)
+    move_pointer(qmp, log, wait, *blue)
+    button_edge(qmp, True)
+    time.sleep(0.10)
+    button_edge(qmp, False)
     send_key(qmp, "x")
     wait(lambda _: colours(red, blue).get(red) != (255, 0, 0)
          and colours(red, blue).get(blue) != (0, 0, 255))
