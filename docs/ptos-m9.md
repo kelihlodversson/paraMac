@@ -55,9 +55,10 @@ transition must preserve the guest registers, condition codes, stack and
 continuation, including across Toolbox callbacks. [pTOS trap ABI](https://github.com/kelihlodversson/pTOS/blob/beb1cdc614ff7d2f452081badde91008623a8867/doc/psetunimpl.txt).
 
 Classic Macintosh code can read or write globals such as `KeyMap` at
-`0x174` with ordinary instructions. Those accesses have no `Super()`
-boundary and do not enter the A-line handler. Code that can touch such
-addresses must reach the interpreter or another translated path before
-the access. ParaMac's `LM()` and both guest CPU cores must continue to
-see the same low-memory backing. The current host build uses syn68k for
-all 68k guest code.
+`0x174` with ordinary instructions. On the current kernel those accesses
+need a translated path. [pTOS #1232](https://github.com/kelihlodversson/pTOS/issues/1232)
+tracks moving the kernel's low mappings and allowing explicit private
+mappings at address zero. With that ABI, ParaMac can map its Macintosh
+globals at their original addresses and let the CPU access them directly.
+The Toolbox bridge and both guest CPU cores must see the same guest
+backing. The current host build uses syn68k for all 68k guest code.
