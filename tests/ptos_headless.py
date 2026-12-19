@@ -66,11 +66,12 @@ def run(target, prefix, kernel, executor, work):
                     output = serial.read_text(errors="replace")
                 _, _, launch = output.partition("ParaMac smoke: BEGIN")
                 positive, _, failures = launch.partition("ParaMac smoke: guest exit ")
-                match = re.search(r"ParaMac smoke: rejected exits (-?\d+) (-?\d+) (-?\d+)\r?\n", failures)
+                match = re.search(r"ParaMac smoke: rejected exits ((?:-?\d+ ){3}-?\d+)\r?\n", failures)
                 if match:
-                    if (failures.startswith("0\n") and match.groups() == ("1", "1", "1")
+                    if (failures.startswith("0\n") and match.group(1) == "1 1 1 1"
                             and re.search(r"SysBeep\([\s\S]*Delay\([\s\S]*ExitToShell\(", positive)
-                            and failures.count("cannot open") >= 2 and "launch failure" in failures):
+                            and failures.count("cannot open") >= 3 and "launch failure" in failures
+                            and "cannot open 'MISSING.TXT' as a Macintosh document" in failures):
                         print(f"{target}: native ParaMac verified Toolbox traps and direct launch exit statuses")
                         return
                     break

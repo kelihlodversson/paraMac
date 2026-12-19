@@ -8,6 +8,7 @@ import re
 import runpy
 import shutil
 import signal
+import struct
 import subprocess
 import tempfile
 import time
@@ -15,9 +16,85 @@ import time
 from ptos_headless import qemu_command
 from ptos_input_guest import write_input_application
 from rootless_guest import write_window_application
+from headless_smoke import build_resource_fork
 
 
-def run(target, kernel, executor, work, screenshot=None, interactive=False, desktop=None, menus=False):
+def write_document(stage, name):
+    document = stage / name
+    document.write_bytes(b"TEST DATA")
+    finder_info = b"PNTGPTOS" + bytes(24)
+    fork = build_resource_fork({b"TEST": (b"FORK",)})
+    header = struct.pack(">II16sH", 0x00051607, 0x00020000, b"", 2)
+    offset = len(header) + 2 * 12
+    entries = struct.pack(">6I", 9, offset, len(finder_info), 2, offset + len(finder_info), len(fork))
+    companion = stage / ("._" + document.name)
+    companion.write_bytes(header + entries + finder_info + fork)
+
+
+def configure_teradesk(stage):
+    # Keep one visible document in a loadable directory window. TeraDesk's
+    # configuration encodes spaces in strings as @ and ends with "end".
+    (stage / "teradesk.inf").write_text(r"""TeraDesk-inf
+options=
+{
+    infv=0x0400
+    maxd=100
+    mode=0
+    attr=0x0030
+    dpat=7
+    dcol=3
+}
+deskicons=
+{
+}
+applications=
+{
+    app=
+    {
+        path=C:\PARAMAC.PRG
+        cmdl=--logtraps@--logtraps-filter=SysBeep,AE*,FSp*@C:\WINDOWS.BIN@%f
+        atype=
+        {
+            appt=0
+            flag=0x2001
+        }
+        doctypes=
+        {
+            dtype=
+            {
+                mask=*.MPT
+            }
+        }
+    }
+}
+windows=
+{
+    directories=
+    {
+        pos=
+        {
+            xpos=140
+            ypos=95
+            winw=45
+            winh=12
+        }
+    }
+    open=
+    {
+        dir=
+        {
+            indx=0
+            path=C:\MACDOCS
+            mask=*.MPT
+        }
+    }
+}
+end
+""", encoding="ascii")
+
+
+def run(target, kernel, executor, work, screenshot=None, interactive=False, desktop=None, menus=False,
+        integration=False):
     stage = work / "stage"
     stage.mkdir()
     disk, serial = work / "disk.img", work / "serial.log"
@@ -30,10 +107,30 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
     shutil.copyfile(executor, stage / "PARAMAC.PRG")
     if desktop:
         paratos, teradesk = desktop
-        shutil.copyfile(paratos, stage / "PARA.TOS")
-        for name in ("DESKTOP.PRG", "DESKTOP.RSC", "ICONS.RSC", "CICONS.RSC"):
+        if paratos:
+            shutil.copyfile(paratos, stage / "PARA.TOS")
+            executable = teradesk / "desktop.prg"
+        else:
+            executable = teradesk / "DESKTOP.PRG"
+            with executable.open("rb") as binary:
+                header = binary.read(20)
+            machine = 62 if target == "x32" else 40
+            if header[:6] != b"\x7fELF\x01\x01" or int.from_bytes(header[18:20], "little") != machine:
+                raise ValueError(f"{executable} must be the native pTOS {target} build")
+        shutil.copyfile(executable, stage / "DESKTOP.PRG")
+        for name in ("DESKTOP.RSC", "ICONS.RSC", "CICONS.RSC"):
             shutil.copyfile(teradesk / name.lower(), stage / name)
-    if interactive or menus:
+    if integration:
+        write_input_application(stage / "WINDOWS.BIN", desktop=True)
+        if desktop:
+            documents = stage / "MACDOCS"
+            documents.mkdir()
+            configure_teradesk(stage)
+        else:
+            documents = stage
+        write_document(documents, "SKETCH.MPT" if desktop else "Sketch 1.MPT")
+        (stage / "DESKTOP.TST").touch()
+    elif interactive or menus:
         write_input_application(stage / "WINDOWS.BIN", menus=menus)
         (stage / ("MENU.TST" if menus else "INPUT.TST")).touch()
     else:
@@ -99,6 +196,15 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
         try:
             assert "QMP" in json.loads(process.stdout.readline())
             qmp("qmp_capabilities")
+            if integration:
+                if desktop:
+                    verify_teradesk(qmp, log, wait, colours, screenshot, capture)
+                else:
+                    verify_integration(qmp, log, wait, colours, screenshot, capture)
+                checks = "TeraDesk association and file forks" if desktop else (
+                    "launch, file forks, activation, clipboard and graceful quit")
+                print(f"{target}: {checks} verified", flush=True)
+                return
             if interactive:
                 verify_window_focus(target, qmp, wait)
                 verify_tracking_capture(target, qmp, wait, colours)
@@ -162,6 +268,73 @@ def move_pointer(qmp, log, wait, x, y):
 
 def send_key(qmp, *keys):
     qmp("send-key", keys=[{"type": "qcode", "data": value} for value in keys], **{"hold-time": 80})
+
+
+def verify_integration(qmp, log, wait, colours, screenshot, capture):
+    def native(phase):
+        wait(lambda output: "ParaMac integration: " + phase in output, seconds=35)
+
+    def mac(stage):
+        wait(lambda output: re.search(rf"SysBeep\(\s*{stage}\s*\)", output))
+
+    gem_only, overlap = (290, 132), (231, 183)
+
+    def select_gem():
+        move_pointer(qmp, log, wait, *gem_only)
+        button_edge(qmp, True)
+        time.sleep(0.10)
+        button_edge(qmp, False)
+        wait(lambda _: colours(overlap)[overlap][1] > 100)
+
+    native("discovered, GEM front")
+    mac(91)  # The Apple Event handler inspected Finder info and the resource fork.
+    wait(lambda _: colours(overlap)[overlap][1] > 100)
+    send_key(qmp, "i")
+    native("Mac front")
+    mac(24)  # CUIS focus has reached the guest's keyboard event loop.
+    wait(lambda _: colours(overlap)[overlap] == (0, 0, 255))
+    if screenshot:
+        shutil.copyfile(capture, screenshot)
+    time.sleep(0.10)
+    send_key(qmp, "c")
+    mac(92)
+    native("GEM replaced Mac text")
+    send_key(qmp, "v")
+    mac(93)
+    select_gem()
+    send_key(qmp, "i")
+    native("GEM cleared text")
+    send_key(qmp, "e")
+    mac(95)
+    select_gem()
+    send_key(qmp, "q")
+    native("shutdown and cleanup verified")
+
+
+def verify_teradesk(qmp, log, wait, colours, screenshot, capture):
+    wait(lambda output: "Native TeraDesk desktop ready" in output, seconds=45)
+    background = (1000, 500)
+    wait(lambda _: colours(background).get(background) == (0, 255, 0))
+    document = (175, 164)
+    move_pointer(qmp, log, wait, *document)
+    for _ in range(2):
+        button_edge(qmp, True)
+        time.sleep(0.06)
+        button_edge(qmp, False)
+        time.sleep(0.06)
+    wait(lambda output: re.search(r"SysBeep\(\s*91\s*\)", output))
+    red, blue = (83, 91), (388, 212)
+    wait(lambda _: colours(red, blue) == {red: (255, 0, 0), blue: (0, 0, 255)})
+    if screenshot:
+        shutil.copyfile(capture, screenshot)
+    move_pointer(qmp, log, wait, *blue)
+    button_edge(qmp, True)
+    time.sleep(0.10)
+    button_edge(qmp, False)
+    send_key(qmp, "x")
+    wait(lambda _: colours(red, blue).get(red) != (255, 0, 0)
+         and colours(red, blue).get(blue) != (0, 0, 255))
+    print("TeraDesk opened the associated Macintosh document", flush=True)
 
 
 
@@ -486,12 +659,16 @@ if __name__ == "__main__":
     fixture = parser.add_mutually_exclusive_group()
     fixture.add_argument("--input", action="store_true", help="drive the interactive Toolbox fixture")
     fixture.add_argument("--menus", action="store_true", help="test the shared Macintosh and GEM menu bar")
-    parser.add_argument("--paratos", type=Path, help="ParaTOS executable to run TeraDesk with --input")
-    parser.add_argument("--teradesk", type=Path, help="directory with the TeraDesk program and resources")
+    fixture.add_argument("--integration", action="store_true", help="test desktop launch, clipboard and quit")
+    parser.add_argument("--paratos", type=Path, help="optional ParaTOS executable for the classic input test")
+    parser.add_argument("--teradesk", type=Path, help="directory with the native TeraDesk program and resources")
     args = parser.parse_args()
-    if bool(args.paratos) != bool(args.teradesk) or (args.paratos and not args.input):
-        parser.error("--paratos and --teradesk must be supplied together with --input")
-    desktop = (args.paratos.resolve(), args.teradesk.resolve()) if args.paratos else None
+    if args.paratos and not (args.input and args.teradesk):
+        parser.error("--paratos requires --input and --teradesk")
+    if args.teradesk and not (args.input or args.integration):
+        parser.error("--teradesk requires --input or --integration")
+    desktop = (args.paratos.resolve() if args.paratos else None,
+               args.teradesk.resolve()) if args.teradesk else None
 
     def timeout(signum, frame):
         raise TimeoutError("Timed out waiting for the QEMU monitor")
@@ -500,4 +677,4 @@ if __name__ == "__main__":
     signal.alarm(120)
     with tempfile.TemporaryDirectory(prefix="paramac-rootless-") as directory:
         run(args.target, args.kernel.resolve(), args.executor.resolve(), Path(directory),
-            args.screenshot, args.input, desktop, menus=args.menus)
+            args.screenshot, args.input, desktop, menus=args.menus, integration=args.integration)

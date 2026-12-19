@@ -25,6 +25,19 @@ def write_application(path, include_code=True, *, code1=None, size_resource=None
     if extra_resources:
         resources.update(extra_resources)
 
+    resource_fork = build_resource_fork(resources)
+    name = b"ParaMac Smoke"
+    header = bytearray(128)
+    header[1] = len(name)
+    header[2:2 + len(name)] = name
+    header[65:73] = b"APPLPTOS"
+    struct.pack_into(">I", header, 87, len(resource_fork))
+    header[122:124] = bytes([129, 129])
+    struct.pack_into(">H", header, 124, binascii.crc_hqx(header[:124], 0))
+    path.write_bytes(header + resource_fork + bytes(-len(resource_fork) % 128))
+
+
+def build_resource_fork(resources):
     data = bytearray()
     references = bytearray()
     types = bytearray(struct.pack(">h", len(resources) - 1))
@@ -36,17 +49,7 @@ def write_application(path, include_code=True, *, code1=None, size_resource=None
     type_list = types + references
     resource_map = struct.pack(">I4H", 0, 0, 0, 28, 28 + len(type_list)) + type_list
     fork_header = struct.pack(">4I", 256, 256 + len(data), len(data), 16 + len(resource_map))
-    resource_fork = fork_header.ljust(256, b"\0") + data + fork_header + resource_map
-
-    name = b"ParaMac Smoke"
-    header = bytearray(128)
-    header[1] = len(name)
-    header[2:2 + len(name)] = name
-    header[65:73] = b"APPLPTOS"
-    struct.pack_into(">I", header, 87, len(resource_fork))
-    header[122:124] = bytes([129, 129])
-    struct.pack_into(">H", header, 124, binascii.crc_hqx(header[:124], 0))
-    path.write_bytes(header + resource_fork + bytes(-len(resource_fork) % 128))
+    return fork_header.ljust(256, b"\0") + data + fork_header + resource_map
 
 
 def check_launch(executor):

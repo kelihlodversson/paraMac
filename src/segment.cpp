@@ -55,13 +55,13 @@ static Boolean argv_to_appfile(const char *uname, AppFile *ap)
     if(!spec)
         return false;
 
-    CInfoPBRec cinfo;
+    CInfoPBRec cinfo{};
     cinfo.hFileInfo.ioVRefNum = spec->vRefNum;
     cinfo.hFileInfo.ioDirID = spec->parID;
     cinfo.hFileInfo.ioFDirIndex = 0;
     cinfo.hFileInfo.ioNamePtr = spec->name;
     
-    if(PBGetCatInfo(&cinfo, false) != noErr)
+    if(PBGetCatInfo(&cinfo, false) != noErr || (PARAMAC_PTOS && (cinfo.hFileInfo.ioFlAttrib & ioDirMask)))
     {
         warning_unexpected("%s: unable to get info on `%s'\n", ROMlib_appname.c_str(),
                            uname);
@@ -85,7 +85,7 @@ static Boolean argv_to_appfile(const char *uname, AppFile *ap)
     return true;
 }
 
-bool Executor::InitAppFiles(const std::vector<std::string>& files, bool requireApplication)
+std::optional<size_t> Executor::InitAppFiles(const std::vector<std::string>& files, bool requireApplication)
 {
     LM(CurApRefNum) = -1;
     assignPString(LM(CurApName), toMacRomanFilename(ROMlib_appname), sizeof(LM(CurApName)) - 1);
@@ -100,13 +100,15 @@ bool Executor::InitAppFiles(const std::vector<std::string>& files, bool requireA
     (*fh)->count = 0;
     (*fh)->message = ROMlib_print ? appPrint : appOpen;
 
-    for(const std::string& file : files)
+    for(size_t index = 0; index < files.size(); ++index)
     {
         AppFile appFile;
-        const bool found = argv_to_appfile(file.c_str(), &appFile);
-        if(requireApplication && &file == &files.front() &&
+        const bool found = argv_to_appfile(files[index].c_str(), &appFile);
+        if(requireApplication && index == 0 &&
            (!found || (appFile.fType != "APPL"_4 && appFile.fType != "MPST"_4)))
-            return false;
+            return index;
+        if(PARAMAC_PTOS && !found)
+            return index;
         if(!found)
             continue;
 
@@ -117,7 +119,7 @@ bool Executor::InitAppFiles(const std::vector<std::string>& files, bool requireA
                         (char *)&(*fh)->files[newcount] - (char *)*fh);
         (*fh)->files[(*fh)->count - 1] = appFile;
     }
-    return !requireApplication || (*fh)->count > 0;
+    return std::nullopt;
 }
 
 void Executor::CountAppFiles(GUEST<INTEGER> *messagep,

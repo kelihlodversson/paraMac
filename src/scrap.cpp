@@ -260,7 +260,8 @@ LONGINT Executor::C_GetScrap(Handle h, ResType rest, GUEST<LONGINT> *off)
     s = vdriver->getScrap(rest, h);
     if(s >= 0)
     {
-        *off = 0; /* ack... could mess people up */
+        if(off)
+            *off = 0;
         /*-->*/ RETURN(s);
     }
 

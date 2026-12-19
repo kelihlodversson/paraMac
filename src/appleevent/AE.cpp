@@ -277,6 +277,25 @@ bool get_event_class_and_id(const EventRecord *evt_rec,
               | (uint16_t)evt_rec->where.h;
     return *class_out != 0 && *id_out != 0;
 }
+
+OSErr get_event_type(AppleEvent* event, AEEventClass& event_class, AEEventID& event_id)
+{
+    GUEST<DescType> type;
+    GUEST<Size> size;
+    GUEST<AEEventClass> guest_class;
+    GUEST<AEEventID> guest_id;
+    auto error = AEGetAttributePtr(event, keyEventClassAttr, typeType, &type,
+                                   &guest_class, sizeof(guest_class), &size);
+    if(error == noErr)
+        error = AEGetAttributePtr(event, keyEventIDAttr, typeType, &type,
+                                  &guest_id, sizeof(guest_id), &size);
+    if(error == noErr)
+    {
+        event_class = guest_class;
+        event_id = guest_id;
+    }
+    return error;
+}
 } /* namespace */
 
 /* dispatching apple events */
@@ -328,13 +347,7 @@ OSErr Executor::C_AEProcessAppleEvent(EventRecord *evtrec)
     if(!get_event_class_and_id(evtrec, &event_class, &event_id))
     {
         /* Fall back to the attributes if the event record was not filled in. */
-        err = AEGetAttributePtr(&evt, keyEventClassAttr, typeType,
-                                &dummy_type, &event_class,
-                                sizeof event_class, &dummy_size);
-        if(err == noErr)
-            err = AEGetAttributePtr(&evt, keyEventIDAttr, typeType,
-                                    &dummy_type, &event_id,
-                                    sizeof event_id, &dummy_size);
+        err = get_event_type(&evt, event_class, event_id);
         if(err != noErr)
         {
             AEDisposeDesc(&evt);
@@ -408,8 +421,6 @@ OSErr Executor::C_AESend(AppleEvent *evt, AppleEvent *reply,
     AEEventClass event_class;
     AEEventID event_id;
     int reply_mode;
-    GUEST<DescType> dummy_type;
-    GUEST<Size> dummy_size;
     OSErr err;
 
     (void)send_priority;
@@ -430,15 +441,7 @@ OSErr Executor::C_AESend(AppleEvent *evt, AppleEvent *reply,
     if(err != noErr)
         return errAEUnknownAddressType;
 
-    err = AEGetAttributePtr(evt, keyEventClassAttr, typeType,
-                            &dummy_type, &event_class,
-                            sizeof event_class, &dummy_size);
-    if(err != noErr)
-        return err;
-
-    err = AEGetAttributePtr(evt, keyEventIDAttr, typeType,
-                            &dummy_type, &event_id,
-                            sizeof event_id, &dummy_size);
+    err = get_event_type(evt, event_class, event_id);
     if(err != noErr)
         return err;
 

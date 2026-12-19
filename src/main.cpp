@@ -513,10 +513,11 @@ int main(int argc, char **argv)
                     display_keyboard_choices();
             }
 
-            if(!InitAppFiles(remainingArgs, direct))
+            if(const auto invalid = InitAppFiles(remainingArgs, direct))
             {
-                fprintf(stderr, "%s: cannot open '%s' as a Macintosh application\n",
-                        ROMlib_appname.c_str(), remainingArgs.front().c_str());
+                fprintf(stderr, "%s: cannot open '%s' as a Macintosh %s\n",
+                        ROMlib_appname.c_str(), remainingArgs[*invalid].c_str(),
+                        *invalid == 0 ? "application" : "document");
                 exitStatus = EXIT_FAILURE;
                 throw ExitToShellException();
             }

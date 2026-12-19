@@ -320,71 +320,41 @@ static Boolean OSEventCommon(INTEGER evmask, EventRecord *eventp,
         vdriver->pollInput(false);
     syncint_check_interrupt();
 
-    if(send_application_open_aevt_p
-       && application_accepts_open_app_aevt_p)
+    if(send_application_open_aevt_p && application_accepts_open_app_aevt_p)
     {
+        send_application_open_aevt_p = false;
         ProcessSerialNumber psn;
-        OSErr err;
-
-        GetCurrentProcess(&psn);
-
+        AEAddressDesc target{};
+        if(GetCurrentProcess(&psn) == noErr &&
+           AECreateDesc(typeProcessSerialNumber, &psn, sizeof(psn), &target) == noErr)
         {
-            AppleEvent *aevt = (AppleEvent *)alloca(sizeof *aevt);
-            AEAddressDesc *target = (AEAddressDesc *)alloca(sizeof *target);
-
-            AEDescList *list = (AEDescList *)alloca(sizeof *list);
-            int16_t count;
-            GUEST<int16_t> count_s, dummy;
-
-            err = AECreateDesc(typeProcessSerialNumber,
-                               (Ptr)&psn, sizeof psn, target);
-
-            CountAppFiles(&dummy, &count_s);
-            count = count_s;
-
-            if(count)
+            GUEST<INTEGER> message, count;
+            CountAppFiles(&message, &count);
+            AppleEvent event{}, reply{};
+            auto error = AECreateAppleEvent(kCoreEventClass,
+                                            count ? kAEOpenDocuments : kAEOpenApplication,
+                                            &target, kAutoGenerateReturnID, kAnyTransactionID, &event);
+            if(error == noErr && count)
             {
-                int i;
-
-                err = AECreateAppleEvent(kCoreEventClass, kAEOpenDocuments,
-                                         target,
-                                         /* dummy */ -1, /* dummy */ -1,
-                                         aevt);
-                err = AECreateList(nullptr, 0, false, list);
-
-                for(i = 1; i <= count; i++)
+                AEDescList documents{};
+                error = AECreateList(nullptr, 0, false, &documents);
+                for(int index = 1; error == noErr && index <= count; ++index)
                 {
-                    FSSpec spec;
                     AppFile file;
-
-                    GetAppFiles(i, &file);
-
-                    FSMakeFSSpec(file.vRefNum, 0, file.fName, &spec);
-
-                    AEPutPtr(list, i, typeFSS, (Ptr)&spec, sizeof spec);
+                    FSSpec spec;
+                    GetAppFiles(index, &file);
+                    error = FSMakeFSSpec(file.vRefNum, 0, file.fName, &spec);
+                    if(error == noErr)
+                        error = AEPutPtr(&documents, index, typeFSS, &spec, sizeof(spec));
                 }
-
-                AEPutParamDesc(aevt, keyDirectObject, list);
-
-                AESend(aevt,
-                       /* dummy */ nullptr,
-                       kAENoReply,
-                       /* dummy */ -1, /* dummy */ -1,
-                       nullptr, nullptr);
+                if(error == noErr)
+                    error = AEPutParamDesc(&event, keyDirectObject, &documents);
+                AEDisposeDesc(&documents);
             }
-            else
-            {
-                err = AECreateAppleEvent(kCoreEventClass, kAEOpenApplication,
-                                         target,
-                                         /* dummy */ -1, /* dummy */ -1,
-                                         aevt);
-
-                AESend(aevt, /* dummy */ nullptr,
-                       kAENoReply, /* dummy */ -1,
-                       /* dummy */ -1, nullptr, nullptr);
-            }
-
-            send_application_open_aevt_p = false;
+            if(error == noErr)
+                AESend(&event, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, nullptr, nullptr);
+            AEDisposeDesc(&event);
+            AEDisposeDesc(&target);
         }
     }
 

@@ -27,6 +27,9 @@ public:
     std::optional<uint16_t> trackingModifiers() const override;
     void setCursor(char* data, uint16_t mask[16], int x, int y) override;
     void setCursorVisible(bool show) override;
+    void setTitle(const std::string& name) override;
+    void putScrap(OSType type, LONGINT length, char* data, int count) override;
+    LONGINT getScrap(OSType type, Handle handle) override;
 
 protected:
     void requestUpdate() override {}
@@ -46,6 +49,11 @@ private:
     bool initialKeyboard_ = true;
     int mouseX_ = -1, mouseY_ = -1;
     bool pumping_ = false;
+    bool shutdownReady_ = false;
+    struct PublishedScrap
+    {
+        std::string path, bytes;
+    } publishedScrap_;
     bool cursorVisible_ = true;
     bool trackingCancelled_ = false;
     bool menuTracking_ = false;
