@@ -383,6 +383,10 @@ static void launchchain(ConstStringPtr fName, INTEGER vRefNum, Boolean resetmemo
 
     SetCursor(*GetCursor(watchCursor));
 
+#if PARAMAC_PTOS
+    vdriver->setTitle(appNameUTF8);
+#endif
+
     /* Call this routine in case the refresh value changed, either just
     * now or when the config file was parsed.  We want to do this
     * before the screen's depth might be changed.

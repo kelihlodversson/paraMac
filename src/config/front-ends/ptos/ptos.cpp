@@ -1,13 +1,17 @@
 #include "ptos.h"
 #include "input.h"
 
+#include <AppleEvents.h>
+#include <ProcessMgr.h>
 #include <quickdraw/windowRaster.h>
 #include <rsys/keyboard.h>
 #include <wind/windFrontend.h>
 #include <ToolboxEvent.h>
 #include <cuis.h>
+#include <vdi_charmap.h>
 
 #include <algorithm>
+#include <filesystem>
 
 namespace Executor
 {
@@ -64,6 +68,28 @@ uint8_t macKey(unsigned scan)
         case 0x72: return MKV_NUMENTER;
         default: return scan <= 0x44 ? ibm_virt_to_mac_virt[scan] : 0xff;
     }
+}
+
+void sendQuitAppleEvent()
+{
+    ProcessSerialNumber process;
+    if(GetCurrentProcess(&process) != noErr)
+        return;
+
+    AEAddressDesc target{};
+    AppleEvent event{}, reply{};
+    if(AECreateDesc(typeProcessSerialNumber, &process, sizeof(process), &target) != noErr)
+        return;
+    const auto error = AECreateAppleEvent(kCoreEventClass, kAEQuitApplication,
+                                          &target, kAutoGenerateReturnID, kAnyTransactionID, &event);
+    AEDisposeDesc(&target);
+    if(error != noErr)
+        return;
+    // Let the application run its own Quit handler, including save dialogs.
+    // ExitToShell unwinds to main. A handler that returns leaves the app alive.
+    AESend(&event, &reply, kAEWaitReply, kAENormalPriority, kAEDefaultTimeout, nullptr, nullptr);
+    AEDisposeDesc(&event);
+    AEDisposeDesc(&reply);
 }
 
 }
@@ -135,6 +161,17 @@ void PtosVideoDriver::endMenuTracking()
 void PtosVideoDriver::pollInput(bool allowActivation)
 {
     pumpInput(0, allowActivation);
+    if(allowActivation && !pumping_ && shutdownReady_)
+    {
+        shutdownReady_ = false;
+        auto& input = *windows_->input();
+        if(const auto token = input.takeQuitRequest())
+        {
+            if(!capture_ && !menuTracking_ && !modalWindowFrontendId())
+                sendQuitAppleEvent();
+            input.refuseQuit(*token);
+        }
+    }
 }
 
 bool PtosVideoDriver::waitForInput()
@@ -242,6 +279,8 @@ void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
     windows_->retryMenus();
     auto& input = *windows_->input();
     const auto sample = input.poll(milliseconds);
+    if(sample && sample->shutdown)
+        shutdownReady_ = true;
     const auto live = input.pointer();
     if(sample && sample->notices)
         if(const auto activation = input.takeActivation())
@@ -353,6 +392,23 @@ void PtosVideoDriver::setCursorVisible(bool show)
         windows_->input()->showCursor(show);
         cursorVisible_ = show;
     }
+}
+
+void PtosVideoDriver::setTitle(const std::string& name)
+{
+    if(!windows_)
+        return;
+    std::string label;
+    for(auto character : std::filesystem::path(name).u32string())
+    {
+        if(character >= U'a' && character <= U'z')
+            character -= U'a' - U'A';
+        const auto atari = vdi_unicode_to_atari(character);
+        label.push_back(atari < 0 ? '?' : char(atari));
+        if(label.size() == 8)
+            break;
+    }
+    windows_->input()->publishApplication(label.empty() ? "PARAMAC" : label);
 }
 
 void PtosVideoDriver::endEventLoop()

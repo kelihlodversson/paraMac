@@ -169,6 +169,11 @@ jobs:
           python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
             --menus --screenshot "build/ptos/paramac-menus-$PTOS_TARGET.ppm"
 
+      - name: Verify native desktop integration in QEMU
+        run: |
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+            --integration --screenshot "build/ptos/paramac-desktop-$PTOS_TARGET.ppm"
+
       - name: Upload the QEMU screenshot
         uses: actions/upload-artifact@v7
         with:
@@ -176,3 +181,4 @@ jobs:
           path: |
             build/ptos/paramac-${{ matrix.target }}.ppm
             build/ptos/paramac-menus-${{ matrix.target }}.ppm
+            build/ptos/paramac-desktop-${{ matrix.target }}.ppm

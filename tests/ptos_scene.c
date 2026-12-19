@@ -5,6 +5,7 @@
 #include <mint/mintbind.h>
 #include <mint/osbind.h>
 #include <stdio.h>
+#include <string.h>
 
 #define REQUIRE(test) do { if(!(test)) { puts("ParaMac scene FAIL: " #test); return 1; } } while(0)
 
@@ -56,6 +57,168 @@ static int paint(short window)
     return wind_update(END_UPDATE) && ok;
 }
 
+static int integration_key(short window)
+{
+    short last_x = -1, last_y = -1;
+    unsigned attempt;
+    for(attempt = 0; attempt < 160; ++attempt)
+    {
+        short key, message[8];
+        const short events = evnt_multi(MU_KEYBD | MU_MESAG | MU_TIMER, 0,0,0,0,0,0,0,0,0,0,0,0,0,
+                                        message, 50, NULL,NULL,NULL,NULL,&key,NULL);
+        if(window > 0 && (events & MU_MESAG) && message[0] == WM_TOPPED)
+            REQUIRE(wind_set_int(window, WF_TOP, 0));
+        if(window > 0 && (events & MU_MESAG) && message[0] == WM_REDRAW)
+            REQUIRE(paint(window));
+        if(events & MU_KEYBD)
+            return key & 255;
+        short x, y, buttons, modifiers;
+        if(graf_mkstate(&x, &y, &buttons, &modifiers) && (x != last_x || y != last_y))
+        {
+            printf("ParaMac scene: pointer %d %d\n", x, y);
+            fflush(stdout);
+            last_x = x;
+            last_y = y;
+        }
+    }
+    return -1;
+}
+
+static long read_document(const char *path, char data[1024])
+{
+    const long file = Fopen(path, 0x20);
+    if(file < 0)
+        return file;
+    const long length = Fread(file, 1024, data);
+    return Fclose(file) != 0 ? -1 : length;
+}
+
+static int integration(short gem_id)
+{
+    static const char scrap[] = "V:\\ram\\SCRAP.TXT";
+    static const char expected[] = "M\x82\r\n\xb3";
+    static const char external[] = "G\x99\r\n\x85";
+    static const char tail_args[] =
+        "--logtraps --logtraps-filter=SysBeep,AE*,FSp*,*Scrap C:\\WINDOWS.BIN \"C:\\Sketch 1.MPT\"";
+    char tail[sizeof(tail_args) + 1] = {sizeof(tail_args) - 1};
+    short mac_id = -1, type = 0, id, message[8];
+    char label[9];
+    unsigned attempt;
+    char data[1024], resource[1024], after[1024];
+    const char *document_path = "C:\\Sketch 1.MPT";
+    const char *resource_path = "C:\\._Sketch 1.MPT";
+    const long data_length = read_document(document_path, data);
+    const long resource_length = read_document(resource_path, resource);
+    REQUIRE(data_length == 9 && resource_length > 0 && resource_length < (long)sizeof(resource));
+
+    REQUIRE(scrp_write("V:\\ram"));
+    REQUIRE(shel_write(SWM_NEWMSG, NM_APTERM, 0, NULL, NULL));
+    memcpy(tail + 1, tail_args, sizeof(tail_args));
+    const short pid = shel_write(SWM_LAUNCH, 0, CL_PARSE, "C:\\PARAMAC.PRG", tail);
+    REQUIRE(pid > 0);
+
+    for(attempt = 0; attempt < 400 && mac_id < 0; ++attempt)
+    {
+        if(appl_search(APP_FIRST, label, &type, &id))
+            do
+            {
+                if(!strcmp(label, "WINDOWS ") && type == APP_APPLICATION)
+                {
+                    mac_id = id;
+                    break;
+                }
+            } while(appl_search(APP_NEXT, label, &type, &id));
+        if(mac_id < 0)
+            REQUIRE(Fpoll(NULL, 0, 25) == 0);
+    }
+    REQUIRE(mac_id > 0 && mac_id != gem_id);
+    REQUIRE(appl_find((const char *)(0xffff0000UL | (unsigned short)pid)) == mac_id);
+
+    for(attempt = 0; attempt < 400; ++attempt)
+    {
+        const long document = cuis_native_call(CUIS_WINDOW_AT, 83, 91, 0, 0, 0, 0);
+        const long palette = cuis_native_call(CUIS_WINDOW_AT, 388, 212, 0, 0, 0, 0);
+        if(document > 0 && palette > 0 && document != palette)
+            break;
+        REQUIRE(Fpoll(NULL, 0, 25) == 0);
+    }
+    REQUIRE(attempt < 400);
+    const short window = wind_create(NAME, 158, 101, 182, 135);
+    REQUIRE(window > 0 && wind_set_str(window, WF_NAME, "Native GEM"));
+    REQUIRE(wind_open(window, 158, 101, 182, 135));
+    REQUIRE(paint(window));
+    REQUIRE(appl_control(gem_id, APC_TOP, NULL));
+    puts("ParaMac integration: discovered, GEM front");
+    fflush(stdout);
+    REQUIRE(integration_key(window) == 'i');
+    REQUIRE(appl_control(mac_id, APC_TOP, NULL));
+    puts("ParaMac integration: Mac front");
+    fflush(stdout);
+
+    int observed = 0;
+    for(attempt = 0; attempt < 320; ++attempt)
+    {
+        const long file = Fopen(scrap, 0x20);
+        if(file >= 0)
+        {
+            char text[sizeof(expected)] = {0};
+            const long length = Fread(file, sizeof(text), text);
+            REQUIRE(Fclose(file) == 0);
+            if(length == sizeof(expected) - 1 && !memcmp(expected, text, length))
+            {
+                observed = 1;
+                break;
+            }
+        }
+        REQUIRE(Fpoll(NULL, 0, 25) == 0);
+    }
+    REQUIRE(observed);
+    long file = Fcreate(scrap, 0);
+    REQUIRE(file >= 0 && Fwrite(file, sizeof(external) - 1, external) == sizeof(external) - 1);
+    REQUIRE(Fclose(file) == 0);
+    puts("ParaMac integration: GEM replaced Mac text");
+    fflush(stdout);
+
+    REQUIRE(integration_key(window) == 'i');
+    REQUIRE(Fdelete(scrap) == 0);
+    REQUIRE(appl_control(mac_id, APC_TOP, NULL));
+    puts("ParaMac integration: GEM cleared text");
+    fflush(stdout);
+
+    REQUIRE(integration_key(window) == 'q');
+    REQUIRE(shel_write(SWM_SHUTDOWN, 0, SD_COMPLETE, NULL, NULL));
+    int refused = 0, completed = 0, exited = 0;
+    for(attempt = 0; attempt < 150 && (!completed || !exited); ++attempt)
+    {
+        const short events = evnt_multi(MU_MESAG | MU_TIMER, 0,0,0,0,0,0,0,0,0,0,0,0,0,
+                                        message, 50, NULL,NULL,NULL,NULL,NULL,NULL);
+        if(events & MU_MESAG)
+        {
+            if(message[0] == AP_TFAIL)
+            {
+                REQUIRE(!refused && !completed && !exited && appl_control(mac_id, APC_TOP, NULL));
+                refused = 1;
+                REQUIRE(shel_write(SWM_SHUTDOWN, 0, SD_COMPLETE, NULL, NULL));
+            }
+            if(message[0] == SHUT_COMPLETED)
+                completed = 1;
+            if(message[0] == CH_EXIT && message[3] == pid)
+            {
+                REQUIRE(message[4] == 0);
+                exited = 1;
+            }
+        }
+    }
+    REQUIRE(refused && completed && exited && !appl_control(mac_id, APC_TOP, NULL));
+    REQUIRE(shel_write(SWM_SHUTDOWN, 0, SD_ABORT, NULL, NULL));
+    REQUIRE(read_document(document_path, after) == data_length && !memcmp(data, after, data_length));
+    REQUIRE(read_document(resource_path, after) == resource_length &&
+            !memcmp(resource, after, resource_length));
+    puts("ParaMac integration: shutdown and cleanup verified");
+    fflush(stdout);
+    return 0;
+}
+
 int main(void)
 {
     char *args[] = {"C:\\PARAMAC.PRG", "--logtraps", "--logtraps-filter=SysBeep",
@@ -81,8 +244,12 @@ int main(void)
         REQUIRE(Fclose(menus) == 0);
         input = 0;
     }
-    REQUIRE(appl_init() > 0);
+    const short gem_id = appl_init();
+    REQUIRE(gem_id > 0);
     REQUIRE(mt_graf_surface_handle(&aes_global) > 0);
+    const long integration_test = Fopen("C:\\DESKTOP.TST", 0);
+    if(integration_test >= 0)
+        REQUIRE(Fclose(integration_test) == 0);
     desktop = Fopen(desktop_args[0], 0);
     if(desktop >= 0)
     {
@@ -101,6 +268,15 @@ int main(void)
         REQUIRE(attempt < 400);
         puts("ParaMac scene: TeraDesk menu ready");
         fflush(stdout);
+    }
+    if(integration_test >= 0)
+    {
+        if(desktop > 0)
+            for(;;)
+                integration_key(0);
+        const int result = integration(gem_id);
+        appl_exit();
+        return result;
     }
     REQUIRE((child = Pexecve(100, args[0], args, input >= 0 ? input_env : env)) > 0);
     for(attempt = 0; attempt < 400; ++attempt)

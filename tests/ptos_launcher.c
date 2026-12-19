@@ -1,10 +1,10 @@
 #include <mint/osbind.h>
 #include <stdio.h>
 
-static long launch(char *application)
+static long launch(char *application, char *document)
 {
     char *args[] = {"C:\\PARAMAC.ELF", "--headless", "--logtraps",
-                    "--logtraps-filter=SysBeep,Delay,ExitToShell", application, NULL};
+                    "--logtraps-filter=SysBeep,Delay,ExitToShell", application, document, NULL};
     char *env[] = {NULL};
     return Pexecve(0, args[0], args, env);
 }
@@ -12,14 +12,16 @@ static long launch(char *application)
 int main(void)
 {
     puts("ParaMac smoke: BEGIN");
-    long smoke = launch("C:\\SMOKE.BIN");
+    long smoke = launch("C:\\SMOKE.BIN", NULL);
     printf("ParaMac smoke: guest exit %ld\n", smoke);
     if(smoke != 0)
         return 1;
 
-    long missing = launch("MISSING.BIN");
-    long document = launch("DOCUMENT.TXT");
-    long damaged = launch("DAMAGED.BIN");
-    printf("ParaMac smoke: rejected exits %ld %ld %ld\n", missing, document, damaged);
-    return missing != 1 || document != 1 || damaged != 1;
+    long missing = launch("MISSING.BIN", NULL);
+    long document = launch("DOCUMENT.TXT", NULL);
+    long damaged = launch("DAMAGED.BIN", NULL);
+    long missing_document = launch("SMOKE.BIN", "MISSING.TXT");
+    printf("ParaMac smoke: rejected exits %ld %ld %ld %ld\n",
+           missing, document, damaged, missing_document);
+    return missing != 1 || document != 1 || damaged != 1 || missing_document != 1;
 }

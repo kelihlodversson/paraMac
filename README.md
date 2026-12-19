@@ -74,6 +74,8 @@ native ELF builds, and headless tests in QEMU.
 
 On a graphical ptOS session, select the [rootless CUIS/CDIS frontend](docs/ptos-m3.md)
 to launch a Macintosh application in native windows.
+See [desktop integration](docs/ptos-m7.md) for TeraDesk file associations,
+application switching and the shared clipboard.
 
 For existing Executor builds on Linux, macOS or Windows, including Qt, SDL, X11, Wayland and Nix instructions, refer to the [parent project documentation](https://github.com/autc04/executor).
 

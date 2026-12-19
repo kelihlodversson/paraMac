@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <kbd.h>
 
 namespace Executor::Ptos
@@ -20,6 +21,7 @@ struct InputSample
     bool captureLost = false;
     bool notices = false;
     bool surface = false;
+    bool shutdown = false;
     std::optional<KBD_STATE> keyboard;
     bool keyboardOverflow = false;
 };
@@ -37,6 +39,9 @@ public:
     virtual bool beginMenuTracking() = 0;
     virtual void endMenuTracking() = 0;
     virtual std::optional<uint32_t> takeActivation() = 0;
+    virtual void publishApplication(std::string_view label) = 0;
+    virtual std::optional<uint32_t> takeQuitRequest() = 0;
+    virtual void refuseQuit(uint32_t token) = 0;
     virtual int takeWheel() = 0;
     virtual void cursor(const char* data, const uint16_t* mask, int x, int y) = 0;
     virtual void showCursor(bool show) = 0;

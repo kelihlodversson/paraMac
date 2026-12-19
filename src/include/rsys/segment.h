@@ -3,6 +3,7 @@
 
 
 #include <SegmentLdr.h>
+#include <optional>
 
 namespace Executor
 {
@@ -16,7 +17,8 @@ struct finderinfo
     GUEST<AppFile[1]> files;
 };
 
-extern bool InitAppFiles(const std::vector<std::string>& files, bool requireApplication = false);
+// Returns the index of a rejected launch argument.
+extern std::optional<size_t> InitAppFiles(const std::vector<std::string>& files, bool requireApplication);
 extern void empty_timer_queues();
 
 extern void C_LoadSeg(INTEGER segno);

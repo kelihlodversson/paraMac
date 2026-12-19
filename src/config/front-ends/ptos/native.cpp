@@ -9,6 +9,8 @@
 #include <cuisbind.h>
 #include <cuis_poll.h>
 #include <aes_message_abi.h>
+#include <gem_lifecycle.h>
+#include <libaes.h>
 #include <fpoll_abi.h>
 #include <native_fd_abi.h>
 #include <mform.h>
@@ -22,6 +24,7 @@
 #include <cstdio>
 #include <cerrno>
 #include <cstring>
+#include <utility>
 
 namespace Executor::Ptos
 {
@@ -157,6 +160,9 @@ public:
                 sample.captureLost = (result.events & CUIS_READY_CAPTURE_LOST) != 0;
                 sample.notices = (result.events & CUIS_READY_NOTICE) != 0;
                 sample.surface = (result.events & CUIS_READY_SURFACE) != 0;
+                sample.shutdown = (result.events & CUIS_READY_BATCH) != 0;
+                if(result.events & CUIS_READY_MESSAGE)
+                    drainMailbox();
                 if(sample.buttonChanged)
                     buttons_ = result.buttons;
                 else if(sample.captureLost)
@@ -176,7 +182,7 @@ public:
             else if(bytes == -EOVERFLOW)
                 sample.keyboardOverflow = true;
         }
-        if(sample.buttonChanged || sample.captureLost || sample.notices || sample.surface ||
+        if(sample.buttonChanged || sample.captureLost || sample.notices || sample.surface || sample.shutdown ||
            sample.keyboard || sample.keyboardOverflow)
             return sample;
         return std::nullopt;
@@ -314,6 +320,53 @@ public:
                 activation = notice.identifier;
         }
         return activation;
+    }
+
+    void publishApplication(std::string_view label) override
+    {
+        CUIS_ENDPOINT_METADATA metadata{};
+        metadata.fields = CUIS_META_LABEL | CUIS_META_TAG;
+        // libaes discovers eight-byte application labels. The tag also
+        // opts this endpoint into the coordinated shutdown request only.
+        metadata.label_length = 8;
+        metadata.tag = APP_APPLICATION | (NM_APTERM << 8);
+        std::fill_n(metadata.label, metadata.label_length, ' ');
+        std::copy_n(label.begin(), std::min<size_t>(label.size(), metadata.label_length), metadata.label);
+        call(CUIS_ENDPOINT_PUBLISH, session_, reinterpret_cast<uintptr_t>(&metadata));
+    }
+
+    std::optional<uint32_t> takeQuitRequest() override
+    {
+        CUIS_BATCH_STATUS status{};
+        if(batch(CUIS_BATCH_QUERY, 0, &status) != 0 || !status.token)
+            return std::nullopt;
+        if(status.work == CUIS_BATCH_REQUEST)
+        {
+            WORD request[CUIS_BATCH_BYTES / sizeof(WORD)]{};
+            const auto bytes = batch(CUIS_BATCH_READ, status.token, request, sizeof(request));
+            if(bytes < 0)
+                return std::nullopt;
+            if(bytes != PTOS_AES_WORD_MESSAGE_SIZE || request[0] != AP_TERM ||
+               request[1] != -1 || request[2] != 0 || request[5] != AP_TERM)
+            {
+                refuseQuit(status.token);
+                return std::nullopt;
+            }
+            if(batch(CUIS_BATCH_PUBLISH, status.token) != 0)
+            {
+                drainMailbox();
+                return std::nullopt;
+            }
+        }
+        drainMailbox();
+        return std::exchange(quitToken_, std::nullopt) == status.token
+             ? std::optional<uint32_t>(status.token) : std::nullopt;
+    }
+
+    void refuseQuit(uint32_t token) override
+    {
+        const WORD failure[8] = {AP_TFAIL, 1};
+        batch(CUIS_BATCH_SETTLE, token, failure, sizeof(failure));
     }
 
     int takeWheel() override
@@ -664,7 +717,9 @@ private:
         request.size = sizeof(request);
         request.session = ULONG(session_) + 1;
         request.events = CUIS_READY_BUTTON | CUIS_READY_RECT1 | CUIS_READY_NOTICE |
-                         CUIS_READY_CAPTURE_LOST | CUIS_READY_SURFACE;
+                         CUIS_READY_CAPTURE_LOST | CUIS_READY_SURFACE |
+                         CUIS_READY_BATCH | CUIS_READY_MESSAGE;
+        request.minimum = PTOS_AES_WORD_MESSAGE_SIZE;
         request.flags = CUIS_POLL_EXTENDED_MODIFIERS;
         request.button_mask = 1;
         request.button_state = buttons_;
@@ -692,22 +747,33 @@ private:
         }
     }
 
+    int32_t batch(ULONG operation, ULONG token, const void* data = nullptr, size_t size = 0)
+    {
+        return call(CUIS_SHUTDOWN_BATCH, session_, CUIS_BATCH_COMMAND(operation, token),
+                    reinterpret_cast<uintptr_t>(data), size);
+    }
+
     void drainMailbox()
     {
-        // The only messages ParaMac publishes here are acknowledgements.
-        // No Toolbox event may be dispatched while consuming native records.
+        // Window notices are already handled by CUIS. A quit request is
+        // actionable only through the kernel's shutdown batch provenance.
         for(unsigned i = 0; i < CUIS_WINDOWS_PER_SESSION; ++i)
         {
-            uint8_t frame[PTOS_AES_HEADER_SIZE + PTOS_AES_WORD_MESSAGE_SIZE];
+            uint8_t frame[PTOS_AES_HEADER_SIZE + PTOS_AES_WORD_MESSAGE_SIZE]{};
             PTOS_SOCKET_IOV iov{reinterpret_cast<uintptr_t>(frame), sizeof(frame)};
             PTOS_SOCKET_RECORD record{};
             record.message.iov = reinterpret_cast<uintptr_t>(&iov);
             record.message.iovlen = 1;
             record.binding_low = ULONG(mailboxBinding_);
             record.binding_high = ULONG(mailboxBinding_ >> 32);
-            if(trap_1_wlll(GEMDOS_FRECVMSG32, messageFd_, reinterpret_cast<long>(&record),
-                           PTOS_MSG_DONTWAIT | PTOS_MSG_RECORD | PTOS_MSG_RESULT) <= 0)
+            const auto bytes = trap_1_wlll(GEMDOS_FRECVMSG32, messageFd_, reinterpret_cast<long>(&record),
+                                         PTOS_MSG_DONTWAIT | PTOS_MSG_RECORD | PTOS_MSG_RESULT);
+            if(bytes <= 0)
                 break;
+            if(bytes == sizeof(frame) && record.provenance == PTOS_RECORD_BATCH_REQUEST &&
+               frame[0] == PTOS_AES_FRAME_VERSION && frame[1] == PTOS_AES_FRAME_WORDS &&
+               frame[4] == 0 && frame[5] == 0 && frame[6] == 0 && frame[7] == AP_TERM)
+                quitToken_ = record.tag;
         }
     }
 
@@ -727,6 +793,7 @@ private:
     int32_t messageFd_ = -1;
     int32_t keyboardFd_ = -1;
     UQUAD generation_ = 0, binding_ = 0, mailboxBinding_ = 0;
+    std::optional<uint32_t> quitToken_;
     uint32_t buttons_ = 0;
     ULONG previousWheel_ = 0;
     bool wheelRegistered_ = false;
