@@ -153,6 +153,9 @@ public:
     virtual std::optional<uint16_t> trackingModifiers() const { return std::nullopt; }
 
     virtual bool handleMenuBarDrag() { return false; }
+    virtual bool beginMenuTracking() { return true; }
+    virtual void endMenuTracking() {}
+    virtual bool menuTrackingCancelled() const { return false; }
 
     uint8_t *framebuffer() { return framebuffer_.data.get(); }
     int cursorDepth() { return framebuffer_.cursorBpp; }

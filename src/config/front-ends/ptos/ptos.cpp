@@ -72,7 +72,10 @@ bool PtosVideoDriver::setMode(int width, int height, int bpp, bool grayscale)
 {
     if(!windows_)
     {
-        auto system = Ptos::openWindowSystem(display_);
+        auto system = Ptos::openWindowSystem(display_, [this](WindowRect bounds, auto& pixels) {
+            captureARGB(Rect{int16_t(bounds.top), int16_t(bounds.left),
+                             int16_t(bounds.bottom), int16_t(bounds.right)}, pixels);
+        });
         if(!system)
             return false;
         windows_ = std::make_shared<Ptos::RetainedWindows>(std::move(system), readWindowFrontendPixels);
@@ -101,6 +104,34 @@ void PtosVideoDriver::noteUpdatesDone()
         windows_->retry();
 }
 
+bool PtosVideoDriver::beginMenuTracking()
+{
+    menuCancelled_ = !windows_ || !windows_->input()->beginMenuTracking();
+    if(menuCancelled_)
+        return false;
+    menuTracking_ = true;
+    menuPressed_ |= capture_ != 0;
+    capture_ = 0;
+    flushWindowFrontendScreenDamage();
+    windows_->retryMenus();
+    return true;
+}
+
+void PtosVideoDriver::endMenuTracking()
+{
+    if(menuTracking_)
+    {
+        windows_->input()->endMenuTracking();
+        menuTracking_ = false;
+    }
+    if(menuPressed_)
+    {
+        callbacks_->mouseCaptureCancelled();
+        menuPressed_ = false;
+    }
+    menuCancelled_ = false;
+}
+
 void PtosVideoDriver::pollInput(bool allowActivation)
 {
     pumpInput(0, allowActivation);
@@ -116,7 +147,7 @@ bool PtosVideoDriver::waitForInput()
 
 std::optional<uint16_t> PtosVideoDriver::trackingModifiers() const
 {
-    if(capture_)
+    if(capture_ || menuPressed_)
         return physicalModifiers_;
     return std::nullopt;
 }
@@ -182,11 +213,14 @@ void PtosVideoDriver::updateKeyboard(const Ptos::InputSample& sample)
             if(modifier != modifiers || current[key] == keys_[key])
                 continue;
             const auto down = current[key];
-            if(stateOnly || (!down && !armedKeys_[key]))
+            const bool escape = menuTracking_ && key == MKV_ESCAPE;
+            if(escape && down && !stateOnly)
+                menuCancelled_ = true;
+            if(stateOnly || escape || (!down && !armedKeys_[key]))
                 callbacks_->keyboardState(down, key);
             else
                 callbacks_->keyboardEvent(down, key);
-            armedKeys_[key] = down && !stateOnly;
+            armedKeys_[key] = down && !stateOnly && !escape;
         }
     keys_ = current;
 }
@@ -204,6 +238,8 @@ void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
         ~PumpScope() { active = false; }
     } scope(pumping_);
 
+    flushWindowFrontendScreenDamage();
+    windows_->retryMenus();
     auto& input = *windows_->input();
     const auto sample = input.poll(milliseconds);
     const auto live = input.pointer();
@@ -212,7 +248,7 @@ void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
             requestedFocus_ = windows_->windowId(*activation);
 
     auto focus = windows_->focusedWindow();
-    if(allowActivation && windowFrontendCanActivate() && !capture_)
+    if(allowActivation && windowFrontendCanActivate() && !capture_ && !menuTracking_)
     {
         const auto modal = modalWindowFrontendId();
         if(requestedFocus_)
@@ -231,16 +267,32 @@ void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
 
     if((sample && sample->captureLost) || (capture_ && !windows_->visible(capture_)))
         cancelCapture();
-    if(bool(focus) != bool(focused_))
+    const bool active = focus != 0 || input.sessionFocused();
+    if(menuTracking_ && (!active || (sample && sample->captureLost)))
+        menuCancelled_ = true;
+    if(active != focused_)
     {
-        if(focus)
+        if(active)
             callbacks_->resumeEvent(false);
         else
         {
-            callbacks_->suspendEvent(capture_ != 0);
+            callbacks_->suspendEvent(capture_ != 0 || menuPressed_);
         }
     }
-    focused_ = focus;
+    focused_ = active;
+
+    if(sample && sample->surface)
+    {
+        const auto point = input.menuPointer();
+        if(point && active && !modalWindowFrontendId() && !capture_ && !menuTracking_ &&
+           !menuPressed_ && (point->buttons & leftButton) && input.menuBarOwns(point->y))
+        {
+            menuPressed_ = true;
+            mouseX_ = point->x;
+            mouseY_ = point->y;
+            callbacks_->mouseButtonEvent(true, point->x, point->y, macPointerModifiers(point->modifiers));
+        }
+    }
 
     const auto wheel = input.takeWheel();
     if(!live && !sample)
@@ -251,6 +303,23 @@ void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
                          : live ? *live : sample->pointer;
     const auto hit = windows_->windowId(input.windowAt(pointer.x, pointer.y));
     const bool down = (pointer.buttons & leftButton) != 0;
+    if(menuTracking_ || menuPressed_)
+    {
+        if(mouseX_ != pointer.x || mouseY_ != pointer.y)
+        {
+            mouseX_ = pointer.x;
+            mouseY_ = pointer.y;
+            callbacks_->mouseMoved(mouseX_, mouseY_);
+        }
+        if(down != menuPressed_ && (!menuTracking_ || (sample && sample->buttonChanged)))
+        {
+            menuPressed_ = down;
+            callbacks_->mouseButtonEvent(down, pointer.x, pointer.y, macPointerModifiers(pointer.modifiers));
+        }
+        if(sample)
+            updateKeyboard(*sample);
+        return;
+    }
     const bool deliverButton = sample && sample->buttonChanged && (down ? !capture_ && hit : capture_ != 0);
     if((hit || capture_) && (mouseX_ != pointer.x || mouseY_ != pointer.y))
     {
@@ -288,6 +357,7 @@ void PtosVideoDriver::setCursorVisible(bool show)
 
 void PtosVideoDriver::endEventLoop()
 {
+    endMenuTracking();
     cancelCapture();
     callbacks_->keyboardReset();
     if(focused_)

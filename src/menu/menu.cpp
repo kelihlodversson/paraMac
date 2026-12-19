@@ -82,6 +82,7 @@ void Executor::C_DrawMenuBar()
     {
         LM(TheMenu) = 0;
         MBDFCALL(mbDraw, 0, 0L);
+        windowFrontendDrawnMenuBar();
     }
 }
 
@@ -1007,8 +1008,13 @@ int32_t Executor::ROMlib_menuhelper(MenuHandle mh, Rect *saverp,
     struct TrackingScope
     {
         TrackingScope() { ++ROMlib_menu_tracking_depth; }
-        ~TrackingScope() { --ROMlib_menu_tracking_depth; }
+        ~TrackingScope()
+        {
+            if(--ROMlib_menu_tracking_depth == 0)
+                vdriver->endMenuTracking();
+        }
     } trackingScope;
+    const bool tracking = ROMlib_menu_tracking_depth > 1 || vdriver->beginMenuTracking();
     mbdfentry *oldentry, *newentry;
     Rect r, r2;
     Point tempp;
@@ -1044,17 +1050,27 @@ int32_t Executor::ROMlib_menuhelper(MenuHandle mh, Rect *saverp,
     oldwhichmenuhit = whichmenuhit = wheretowhich(oldwhere);
     restoredrgn = NewRgn();
 
-    auto shouldKeepTracking = [&seen_up_already, &item, &firstitem]() -> bool {
-        if(!ROMlib_sticky_menus_p)
-            return WaitMouseUp();
-    
+    std::optional<Point> releasePoint;
+    auto shouldKeepTracking = [&]() -> bool {
         EventRecord ev;
+        if(!ROMlib_sticky_menus_p)
+        {
+            if(StillDown())
+                return true;
+            if(GetOSEvent(mUpMask, &ev))
+                releasePoint = ev.where.get();
+            return false;
+        }
+
         if(GetOSEvent(mUpMask | mDownMask, &ev))
         {
             if(ev.what == mouseUp)
             {
                 if(seen_up_already || (item != firstitem && firstitem != -1))
+                {
+                    releasePoint = ev.where.get();
                     return false;
+                }
                 else
                     seen_up_already = true;
             }
@@ -1065,7 +1081,7 @@ int32_t Executor::ROMlib_menuhelper(MenuHandle mh, Rect *saverp,
 
     bool firstIteration = true;
 
-    while(shouldKeepTracking())
+    while(tracking && shouldKeepTracking() && !vdriver->menuTrackingCancelled())
     {
         GetMouse(&ptTmp);
         pt = ptTmp.get();
@@ -1240,6 +1256,21 @@ int32_t Executor::ROMlib_menuhelper(MenuHandle mh, Rect *saverp,
         }
     }
 
+    if(vdriver->menuTrackingCancelled())
+        item = 0;
+    else if(mh && releasePoint)
+    {
+        pt = *releasePoint;
+        pointaslong = (uint32_t(uint16_t(pt.v)) << 16) | uint16_t(pt.h);
+        if(MBDFCALL(mbHit, 0, pointaslong) == oldwhere)
+        {
+            item_swapped = item;
+            MENUCALL(mChooseMsg, mh, &r, pt, &item_swapped);
+            item = item_swapped;
+        }
+        else
+            item = 0;
+    }
     if(mh)
     {
         if(item)

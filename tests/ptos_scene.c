@@ -11,6 +11,27 @@
 int verify_nonactivating_show(void);
 int verify_tracking_capture(void);
 
+static int install_menu(void)
+{
+    static char title[] = " GEM ";
+    static char item[] = "Open";
+    static OBJECT tree[] = {
+        {-1, 1, 4, G_IBOX, 0, 0, {0}, 0, 0, 120, 21},
+        {4, 2, 2, G_BOX, 0, 0, {.index = 0x1173}, 0, 0, 120, 21},
+        {1, 3, 3, G_IBOX, 0, 0, {0}, 0, 0, 120, 21},
+        {2, -1, -1, G_TITLE, 0, 0, {.free_string = title}, 0, 0, 60, 21},
+        {0, 5, 5, G_IBOX, OF_HIDETREE, 0, {0}, 0, 0, 120, 21},
+        {4, 6, 6, G_BOX, 0, 0, {.index = 0xff1170}, 0, 21, 100, 24},
+        {5, -1, -1, G_STRING, OF_LASTOB, 0, {.free_string = item}, 0, 0, 100, 24},
+    };
+    short cell_width, cell_height, box_width, box_height;
+    if(!graf_handle(&cell_width, &cell_height, &box_width, &box_height))
+        return 0;
+    tree[0].ob_height = tree[1].ob_height = tree[2].ob_height = tree[3].ob_height = box_height;
+    tree[5].ob_y = box_height;
+    return menu_bar(tree, MENU_INSTALL);
+}
+
 static int paint(short window)
 {
     GRECT bounds, clip;
@@ -43,7 +64,7 @@ int main(void)
     char *env[] = {NULL};
     char *input_env[] = {"EXECUTOR_WHEEL_DEBUG=1", NULL};
     CUIS_DISPLAY_STATE display;
-    long child, status, input, desktop;
+    long child, status, input, desktop, menus;
     short window, message[8];
     int attempt;
 
@@ -53,6 +74,12 @@ int main(void)
         REQUIRE(Fclose(input) == 0);
         REQUIRE(verify_nonactivating_show() == 0);
         REQUIRE(verify_tracking_capture() == 0);
+    }
+    menus = Fopen("C:\\MENU.TST", 0);
+    if(menus >= 0)
+    {
+        REQUIRE(Fclose(menus) == 0);
+        input = 0;
     }
     REQUIRE(appl_init() > 0);
     REQUIRE(mt_graf_surface_handle(&aes_global) > 0);
@@ -87,12 +114,15 @@ int main(void)
     REQUIRE((window = wind_create(NAME, 158, 101, 182, 135)) > 0);
     REQUIRE(wind_set_str(window, WF_NAME, "Native GEM"));
     REQUIRE(wind_open(window, 158, 101, 182, 135));
+    if(menus >= 0)
+        REQUIRE(install_menu());
     REQUIRE(paint(window));
     puts("ParaMac scene: GEM ready");
     fflush(stdout);
 
     short x = -1, y = -1, buttons = 0;
-    int mac_exited = 0, raised_during_capture = 0;
+    long menu_height = -1;
+    int mac_exited = 0, raised_during_capture = 0, tested_menu_contention = 0;
     for(;;)
     {
         short key, mx, my, mb, modifiers;
@@ -103,6 +133,15 @@ int main(void)
             REQUIRE(paint(window));
         if(input >= 0)
         {
+            if(menus >= 0)
+            {
+                REQUIRE(cuis_native_call(CUIS_DISPLAY_INFO, (ULONG)&display, 0, 0, 0, 0, 0) == 0);
+                if(display.menu_height != menu_height)
+                {
+                    menu_height = display.menu_height;
+                    printf("ParaMac scene: menu height %ld\n", menu_height);
+                }
+            }
             if((events & MU_MESAG) && message[0] == WM_TOPPED)
             {
                 REQUIRE(wind_set_int(window, WF_TOP, 0));
@@ -111,6 +150,12 @@ int main(void)
             if(events & MU_KEYBD)
             {
                 printf("ParaMac scene: GEM key %d\n", key & 255);
+                if(menus >= 0 && !mac_exited && (key & 255) == 'w')
+                {
+                    short id = appl_find((const char *)(0xffff0000UL | (unsigned short)child));
+                    REQUIRE(id > 0 && appl_control(id, APC_TOP, NULL));
+                    puts("ParaMac scene: windowless Mac activated");
+                }
                 if(mac_exited && (key & 255) == 'v')
                     break;
             }
@@ -132,6 +177,23 @@ int main(void)
                     REQUIRE(wind_set_int(window, WF_TOP, 0));
                     raised_during_capture = 1;
                     puts("ParaMac scene: GEM activated during capture");
+                }
+                if(menus >= 0 && !tested_menu_contention && x == 620 && y == 320)
+                {
+                    REQUIRE(wind_update(BEG_UPDATE));
+                    puts("ParaMac scene: GEM holds display");
+                    fflush(stdout);
+                    for(attempt = 0; attempt < 400; ++attempt)
+                    {
+                        REQUIRE(graf_mkstate(&mx, &my, &mb, &modifiers));
+                        if(mx != 620 || my != 320)
+                            break;
+                        REQUIRE(Fpoll(NULL, 0, 25) == 0);
+                    }
+                    REQUIRE(wind_update(END_UPDATE));
+                    REQUIRE(attempt < 400);
+                    tested_menu_contention = 1;
+                    puts("ParaMac scene: GEM released display");
                 }
             }
             fflush(stdout);

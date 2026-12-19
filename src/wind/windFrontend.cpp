@@ -35,6 +35,7 @@ WindowId nextId = 1;
 WindowId menuBarId = 0;
 unsigned updateDepth = 0;
 bool windowManagerReady = false;
+bool menuBarDrawn = false;
 WindowPtr modalWindow = nullptr;
 
 bool nonempty(WindowRect rect)
@@ -147,7 +148,9 @@ void publish() noexcept
             {
                 if(!menuBarId)
                     menuBarId = nextId++;
-                frame->surfaces.push_back(rectangularSurface(menuBarId, WindowRole::menuBar, bar));
+                auto surface = rectangularSurface(menuBarId, WindowRole::menuBar, bar);
+                surface.visible = menuBarDrawn;
+                frame->surfaces.push_back(std::move(surface));
             }
             for(WindowPeek w = LM(WindowList); w; w = WINDOW_NEXT_WINDOW(w))
             {
@@ -235,6 +238,7 @@ void resetWindowFrontend(bool ready) noexcept
     dragOutline.reset();
     screenDamage.clear();
     menuBarId = 0;
+    menuBarDrawn = false;
     windowManagerReady = ready;
     publish();
 }
@@ -261,8 +265,22 @@ void windowFrontendClosed(WindowPtr window) noexcept
 
 void windowFrontendDamage(WindowRect rect) noexcept
 {
-    if(!frontend || !windowManagerReady || windowRastersEnabled())
+    if(!frontend || !windowManagerReady)
         return;
+    if(windowRastersEnabled())
+    {
+        if(!frontend->retainsMenus())
+            return;
+        // Retained windows have their own damage. Desktop QuickDraw pixels
+        // still feed the bar and menu layers on the next event boundary.
+        if(menuBarDrawn && rect.top < LM(MBarHeight))
+            screenDamage.add(rect.top, rect.left, std::min<int>(rect.bottom, LM(MBarHeight)), rect.right);
+        for(const auto& menu : menus)
+            for(auto bounds : menu.structure)
+                screenDamage.add(std::max(rect.top, bounds.top), std::max(rect.left, bounds.left),
+                                 std::min(rect.bottom, bounds.bottom), std::min(rect.right, bounds.right));
+        return;
+    }
     screenDamage.add(rect.top, rect.left, rect.bottom, rect.right);
     publish();
 }
@@ -270,6 +288,12 @@ void windowFrontendDamage(WindowRect rect) noexcept
 void flushWindowFrontend() noexcept
 {
     publish();
+}
+
+void flushWindowFrontendScreenDamage() noexcept
+{
+    if(!screenDamage.empty())
+        publish();
 }
 
 WindowPtr windowForFrontendId(WindowId id) noexcept
@@ -296,13 +320,27 @@ void readWindowFrontendPixels(WindowId id, WindowRect rect, std::vector<uint32_t
     readWindowRaster(windowForFrontendId(id), rect, pixels);
 }
 
+void windowFrontendDrawnMenuBar() noexcept
+{
+    menuBarDrawn = true;
+    if(frontend && windowManagerReady && (!windowRastersEnabled() || frontend->retainsMenus()))
+        screenDamage.add(0, 0, LM(MBarHeight), qdGlobals().screenBits.bounds.right);
+}
+
 void windowFrontendOpenMenu(Rect bounds) noexcept
 {
     if(!frontend || !windowManagerReady)
         return;
     try
     {
-        menus.push_back(rectangularSurface(nextId++, WindowRole::menu, windowRect(bounds)));
+        const auto outer = windowRect(bounds);
+        auto menu = rectangularSurface(nextId++, WindowRole::menu, outer);
+        // The standard MBDF draws the expanded border plus a one-pixel
+        // shadow. Leave the two uncovered corners transparent.
+        menu.structure = {{outer.top, outer.left, outer.bottom - 1, outer.right - 1},
+                          {outer.top + 3, outer.right - 1, outer.bottom, outer.right},
+                          {outer.bottom - 1, outer.left + 3, outer.bottom, outer.right - 1}};
+        menus.push_back(std::move(menu));
         publish();
     }
     catch(...)

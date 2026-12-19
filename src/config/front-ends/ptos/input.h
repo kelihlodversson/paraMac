@@ -19,6 +19,7 @@ struct InputSample
     bool buttonChanged = false;
     bool captureLost = false;
     bool notices = false;
+    bool surface = false;
     std::optional<KBD_STATE> keyboard;
     bool keyboardOverflow = false;
 };
@@ -30,6 +31,11 @@ public:
     virtual std::optional<InputSample> poll(int milliseconds) = 0;
     virtual std::optional<PointerState> pointer() = 0;
     virtual int32_t windowAt(int x, int y) = 0;
+    virtual bool sessionFocused() = 0;
+    virtual bool menuBarOwns(int y) = 0;
+    virtual std::optional<PointerState> menuPointer() = 0;
+    virtual bool beginMenuTracking() = 0;
+    virtual void endMenuTracking() = 0;
     virtual std::optional<uint32_t> takeActivation() = 0;
     virtual int takeWheel() = 0;
     virtual void cursor(const char* data, const uint16_t* mask, int x, int y) = 0;

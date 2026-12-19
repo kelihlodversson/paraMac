@@ -20,6 +20,9 @@ public:
     void noteUpdatesDone() override;
     void pollInput(bool allowActivation) override;
     bool waitForInput() override;
+    bool beginMenuTracking() override;
+    void endMenuTracking() override;
+    bool menuTrackingCancelled() const override { return menuCancelled_; }
     bool trackingCancelled() const override { return trackingCancelled_; }
     std::optional<uint16_t> trackingModifiers() const override;
     void setCursor(char* data, uint16_t mask[16], int x, int y) override;
@@ -36,7 +39,7 @@ private:
     WindowRect display_ = {};
     std::shared_ptr<Ptos::RetainedWindows> windows_;
     WindowId capture_ = 0;
-    WindowId focused_ = 0;
+    bool focused_ = false;
     WindowId requestedFocus_ = 0;
     std::bitset<128> keys_, armedKeys_;
     unsigned recovery_ = 0;
@@ -45,6 +48,9 @@ private:
     bool pumping_ = false;
     bool cursorVisible_ = true;
     bool trackingCancelled_ = false;
+    bool menuTracking_ = false;
+    bool menuCancelled_ = false;
+    bool menuPressed_ = false;
     uint16_t physicalModifiers_ = 0;
 };
 

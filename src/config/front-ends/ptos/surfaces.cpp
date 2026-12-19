@@ -90,6 +90,15 @@ void RetainedWindows::retry()
         present(frame_);
 }
 
+void RetainedWindows::retryMenus()
+{
+    if(frame_)
+    {
+        try { system_->presentMenus(*frame_, false); }
+        catch(const std::bad_alloc&) {}
+    }
+}
+
 WindowId RetainedWindows::windowId(uint32_t publicId) const
 {
     for(const auto& [id, window] : windows_)
@@ -185,6 +194,7 @@ void RetainedWindows::update()
         }
     }
     front_ = newFront;
+    system_->presentMenus(*frame_, true);
 }
 
 bool RetainedWindows::synchronize(const WindowSurface& surface, Window& window, const WindowRegion& damage)

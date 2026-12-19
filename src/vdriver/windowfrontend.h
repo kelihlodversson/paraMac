@@ -62,6 +62,7 @@ class WindowFrontend
 {
 public:
     virtual bool retainsTrackingOutline() const { return false; }
+    virtual bool retainsMenus() const { return false; }
     virtual ~WindowFrontend() = default;
 
     // Called in order on the emulator thread. Queue the owned snapshot for
