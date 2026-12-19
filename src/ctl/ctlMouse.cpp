@@ -15,6 +15,7 @@
 
 #include <ctl/ctl.h>
 #include <wind/wind.h>
+#include <vdriver/vdriver.h>
 #include <rsys/stdfile.h>
 #include <rsys/hook.h>
 #include <base/functions.impl.h>
@@ -153,6 +154,8 @@ INTEGER Executor::C_TrackControl(ControlHandle c, Point p,
                 CTLCALL(c, posCntl, l);
                 inpart = partstart;
             }
+            else if(vdriver && vdriver->trackingCancelled())
+                inpart = 0;
             DisposeRgn(rh);
         }
     }
@@ -193,7 +196,7 @@ INTEGER Executor::C_TrackControl(ControlHandle c, Point p,
             (*c)->contrlHilite = 0;
             CTLCALL(c, drawCntl, partstart);
         }
-        inpart = TestControl(c, whereunswapped);
+        inpart = vdriver && vdriver->trackingCancelled() ? 0 : TestControl(c, whereunswapped);
     }
 done:;
 

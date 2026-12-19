@@ -1,12 +1,72 @@
 #include "ptos.h"
+#include "input.h"
 
 #include <quickdraw/windowRaster.h>
+#include <rsys/keyboard.h>
 #include <wind/windFrontend.h>
+#include <ToolboxEvent.h>
+#include <cuis.h>
 
 #include <algorithm>
 
 namespace Executor
 {
+namespace
+{
+
+constexpr uint32_t leftButton = 1;
+constexpr int focusIntervalMs = 10;
+
+uint16_t macPointerModifiers(uint32_t modifiers)
+{
+    return ((modifiers & 3) ? shiftKey : 0) |
+           ((modifiers & 4) ? ControlKey : 0) |
+           ((modifiers & (CUIS_MOD_LEFT_ALT | CUIS_MOD_META)) ? cmdKey : 0) |
+           ((modifiers & CUIS_MOD_RIGHT_ALT) ? optionKey : 0) |
+           ((modifiers & CUIS_MOD_CAPS) ? alphaLock : 0);
+}
+
+uint8_t macKey(unsigned scan)
+{
+    switch(scan)
+    {
+        case 0x1d: case KBD_RIGHT_CONTROL: return MKV_LEFTCNTL;
+        case 0x2a: case 0x36: return MKV_LEFTSHIFT;
+        case 0x38: case KBD_LEFT_META: case KBD_RIGHT_META: return MKV_CLOVER;
+        case KBD_RIGHT_ALT: return MKV_LEFTOPTION;
+        case 0x3a: return MKV_CAPS;
+        case KBD_F11: return MKV_F11;
+        case KBD_F12: return MKV_F12;
+        case KBD_KP_DIVIDE: case 0x65: return MKV_NUMDIVIDE;
+        case KBD_KP_MULTIPLY: case 0x66: return MKV_NUMMULTIPLY;
+        case KBD_KP_ENTER: return MKV_NUMENTER;
+        case 0x47: return MKV_HOME;
+        case 0x48: return MKV_UPARROW;
+        case 0x4a: return MKV_NUMMINUS;
+        case 0x4b: return MKV_LEFTARROW;
+        case 0x4d: return MKV_RIGHTARROW;
+        case 0x4e: return MKV_NUMPLUS;
+        case 0x50: return MKV_DOWNARROW;
+        case 0x52: case 0x62: return MKV_HELP;
+        case 0x53: return MKV_DELFORWARD;
+        case 0x61: return MKV_ESCAPE; // Atari Undo.
+        case 0x67: return MKV_NUM7;
+        case 0x68: return MKV_NUM8;
+        case 0x69: return MKV_NUM9;
+        case 0x6a: return MKV_NUM4;
+        case 0x6b: return MKV_NUM5;
+        case 0x6c: return MKV_NUM6;
+        case 0x6d: return MKV_NUM1;
+        case 0x6e: return MKV_NUM2;
+        case 0x6f: return MKV_NUM3;
+        case 0x70: return MKV_NUM0;
+        case 0x71: return MKV_NUMPOINT;
+        case 0x72: return MKV_NUMENTER;
+        default: return scan <= 0x44 ? ibm_virt_to_mac_virt[scan] : 0xff;
+    }
+}
+
+}
 
 bool PtosVideoDriver::setMode(int width, int height, int bpp, bool grayscale)
 {
@@ -37,11 +97,201 @@ bool PtosVideoDriver::setMode(int width, int height, int bpp, bool grayscale)
 
 void PtosVideoDriver::noteUpdatesDone()
 {
-    windows_->retry();
+    if(windows_)
+        windows_->retry();
+}
+
+void PtosVideoDriver::pollInput(bool allowActivation)
+{
+    pumpInput(0, allowActivation);
+}
+
+bool PtosVideoDriver::waitForInput()
+{
+    if(!windows_ || pumping_)
+        return false;
+    pumpInput(focusIntervalMs, false);
+    return true;
+}
+
+std::optional<uint16_t> PtosVideoDriver::trackingModifiers() const
+{
+    if(capture_)
+        return physicalModifiers_;
+    return std::nullopt;
+}
+
+void PtosVideoDriver::cancelCapture()
+{
+    if(capture_)
+    {
+        capture_ = 0;
+        trackingCancelled_ = true;
+        callbacks_->mouseCaptureCancelled();
+    }
+}
+
+void PtosVideoDriver::updateKeyboard(const Ptos::InputSample& sample)
+{
+    if(sample.keyboardOverflow)
+    {
+        if(!recovery_)
+            callbacks_->keyboardReset();
+        keys_.reset();
+        armedKeys_.reset();
+        recovery_ = 4;
+        initialKeyboard_ = false;
+        return;
+    }
+    if(!sample.keyboard)
+        return;
+
+    const auto& record = *sample.keyboard;
+    const auto recovering = recovery_ != 0;
+    if(recovering)
+        --recovery_;
+    if(record.bytes[0] & KBD_GLOBAL)
+        return;
+    if(record.bytes[0] & KBD_CANCEL)
+    {
+        if(!recovering)
+            callbacks_->keyboardReset();
+        keys_.reset();
+        armedKeys_.reset();
+        return;
+    }
+
+    std::bitset<128> current;
+    for(unsigned physical = 1; physical < KBD_KEY_LIMIT; ++physical)
+        if(kbd_down(&record, physical))
+        {
+            const auto key = macKey(physical);
+            if(key != 0xff)
+                current.set(key);
+        }
+
+    // Aliased host keys, such as the two Shifts, share one guest bit.
+    // Apply modifier changes first so a new key uses the snapshot's layout.
+    const auto stateOnly = recovering || initialKeyboard_;
+    initialKeyboard_ = false;
+    for(bool modifiers : {true, false})
+        for(unsigned key = 0; key < current.size(); ++key)
+        {
+            const bool modifier = key == MKV_LEFTSHIFT || key == MKV_LEFTCNTL ||
+                                  key == MKV_CLOVER || key == MKV_LEFTOPTION || key == MKV_CAPS;
+            if(modifier != modifiers || current[key] == keys_[key])
+                continue;
+            const auto down = current[key];
+            if(stateOnly || (!down && !armedKeys_[key]))
+                callbacks_->keyboardState(down, key);
+            else
+                callbacks_->keyboardEvent(down, key);
+            armedKeys_[key] = down && !stateOnly;
+        }
+    keys_ = current;
+}
+
+void PtosVideoDriver::pumpInput(int milliseconds, bool allowActivation)
+{
+    if(!windows_ || pumping_)
+        return;
+    // Guest callbacks may enter Toolbox traps again. The outer frame owns
+    // the committed sample and any activation it has taken from CUIS.
+    struct PumpScope
+    {
+        bool& active;
+        explicit PumpScope(bool& active) : active(active) { active = true; }
+        ~PumpScope() { active = false; }
+    } scope(pumping_);
+
+    auto& input = *windows_->input();
+    const auto sample = input.poll(milliseconds);
+    const auto live = input.pointer();
+    if(sample && sample->notices)
+        if(const auto activation = input.takeActivation())
+            requestedFocus_ = windows_->windowId(*activation);
+
+    auto focus = windows_->focusedWindow();
+    if(allowActivation && windowFrontendCanActivate() && !capture_)
+    {
+        const auto modal = modalWindowFrontendId();
+        if(requestedFocus_)
+        {
+            const auto target = modal ? modal : requestedFocus_;
+            if(!windows_->visible(target) || windows_->activate(target))
+            {
+                requestedFocus_ = 0;
+                focus = windows_->focusedWindow();
+            }
+        }
+        if(focus && (!modal || focus == modal))
+            if(auto window = windowForFrontendId(focus); window && window != FrontWindow())
+                SelectWindow(window);
+    }
+
+    if((sample && sample->captureLost) || (capture_ && !windows_->visible(capture_)))
+        cancelCapture();
+    if(bool(focus) != bool(focused_))
+    {
+        if(focus)
+            callbacks_->resumeEvent(false);
+        else
+        {
+            callbacks_->suspendEvent(capture_ != 0);
+        }
+    }
+    focused_ = focus;
+
+    const auto wheel = input.takeWheel();
+    if(!live && !sample)
+        return;
+    if(live)
+        physicalModifiers_ = macPointerModifiers(live->modifiers);
+    const auto pointer = sample && sample->buttonChanged ? sample->pointer
+                         : live ? *live : sample->pointer;
+    const auto hit = windows_->windowId(input.windowAt(pointer.x, pointer.y));
+    const bool down = (pointer.buttons & leftButton) != 0;
+    const bool deliverButton = sample && sample->buttonChanged && (down ? !capture_ && hit : capture_ != 0);
+    if((hit || capture_) && (mouseX_ != pointer.x || mouseY_ != pointer.y))
+    {
+        mouseX_ = pointer.x;
+        mouseY_ = pointer.y;
+        if(!deliverButton)
+            callbacks_->mouseMoved(mouseX_, mouseY_);
+    }
+    if(wheel && focus && (hit || capture_))
+        callbacks_->mouseWheelEvent(0, wheel, pointer.x, pointer.y);
+    if(deliverButton)
+    {
+        capture_ = down ? hit : 0;
+        trackingCancelled_ = false;
+        callbacks_->mouseButtonEvent(down, pointer.x, pointer.y, macPointerModifiers(pointer.modifiers));
+    }
+    if(sample)
+        updateKeyboard(*sample);
+}
+
+void PtosVideoDriver::setCursor(char* data, uint16_t mask[16], int x, int y)
+{
+    if(windows_ && data && mask)
+        windows_->input()->cursor(data, mask, x, y);
+}
+
+void PtosVideoDriver::setCursorVisible(bool show)
+{
+    if(windows_ && show != cursorVisible_)
+    {
+        windows_->input()->showCursor(show);
+        cursorVisible_ = show;
+    }
 }
 
 void PtosVideoDriver::endEventLoop()
 {
+    cancelCapture();
+    callbacks_->keyboardReset();
+    if(focused_)
+        callbacks_->suspendEvent();
     setWindowFrontend(nullptr);
     windows_.reset();
     enableWindowRasters(false);

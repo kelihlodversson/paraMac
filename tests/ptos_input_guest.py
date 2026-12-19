@@ -1,0 +1,251 @@
+"""Original 68k Toolbox client driven by the native QEMU input test."""
+
+import struct
+
+from headless_smoke import write_application
+
+
+def write_input_application(path):
+    code = bytearray(struct.pack(">HH", 0, 1))
+    labels, references = {}, []
+
+    def emit(*words):
+        code.extend(struct.pack(f">{len(words)}H", *words))
+
+    def label(name):
+        labels[name] = len(code)
+
+    def relative(op, name):
+        emit(op)
+        references.append((len(code), name))
+        emit(0)
+
+    def address(name):
+        relative(0x487A, name)  # PEA name(PC)
+
+    def word(value):
+        emit(0x3F3C, value)  # MOVE.W #value,-(SP)
+
+    def long(value):
+        emit(0x2F3C, (value >> 16) & 0xFFFF, value & 0xFFFF)
+
+    def report(number):
+        word(number)
+        emit(0xA9C8)  # SysBeep(number) is captured on the serial log.
+
+    def window(reg, name):
+        emit(0x42A7)  # Pascal result slot
+        long(0)
+        address(f"{name}_bounds")
+        address(f"{name}_title")
+        word(0x100)  # Visible
+        word(8)  # zoomDocProc
+        long(-1)  # In front
+        word(0x100)  # Close box
+        long(0)
+        emit(0xAA45, 0x201F | reg << 9)  # NewCWindow, MOVE.L (SP)+,Dn
+        emit(0x2F00 | reg, 0xA873)  # SetPort
+        address(name)
+        emit(0xAA14)  # RGBForeColor
+        address("interior")
+        emit(0xA8A2)  # PaintRect
+
+    def event_address():
+        relative(0x41FA, "event")  # LEA event(PC),A0
+
+    def point():
+        event_address()
+        emit(0x2F28, 10)  # MOVE.L event.where,-(SP)
+
+    def found_window():
+        relative(0x2F3A, "found")  # MOVE.L found(PC),-(SP)
+
+    emit(0x486D, 0xFFFC, 0xA86E, 0xA912, 0xA850)  # InitGraf, InitWindows, InitCursor
+    long(0)
+    emit(0xA97B)  # InitDialogs
+    window(6, "red")
+    window(7, "blue")
+    report(20)
+
+    label("loop")
+    emit(0x4267)  # Boolean result
+    word(0x811E)  # Mouse, keyboard, activate and OS events
+    address("event")
+    long(120)
+    long(0)
+    emit(0xA860, 0x548F)  # WaitNextEvent, discard Boolean
+    event_address()
+    emit(0x3010)  # MOVE.W event.what,D0
+    for event, handler in ((1, "down"), (2, "up"), (3, "key"), (8, "activate"), (15, "process")):
+        emit(0x0C40, event)
+        relative(0x6700, handler)  # BEQ.W
+    relative(0x6000, "loop")  # BRA.W
+
+    label("up")
+    report(31)
+    relative(0x6000, "loop")
+
+    label("activate")
+    # activeFlag is bit zero of the low byte.
+    emit(0x0828, 0, 15)
+    relative(0x6700, "loop")
+    emit(0x2028, 2, 0xB086)  # MOVE.L event.message,D0; CMP.L D6,D0
+    relative(0x6600, "activate_blue")
+    report(21)
+    relative(0x6000, "loop")
+    label("activate_blue")
+    emit(0xB087)  # CMP.L D7,D0
+    relative(0x6600, "loop")
+    report(22)
+    relative(0x6000, "loop")
+
+    label("process")
+    emit(0x0C28, 1, 2)  # Suspend/resume message high byte
+    relative(0x6600, "loop")
+    emit(0x0828, 0, 5)  # RESUME flag in low byte
+    relative(0x6600, "resume")
+    report(23)
+    relative(0x6000, "loop")
+    label("resume")
+    report(24)
+    relative(0x6000, "loop")
+
+    label("key")
+    for character, handler in (("x", "quit"), ("m", "modal"), ("a", "letter"), ("A", "shifted"),
+                               ("h", "hide"), ("s", "show"), ("j", "overlap"), ("u", "released")):
+        emit(0x0C28, ord(character), 5)  # CMPI.B #character,event.message+3(A0)
+        relative(0x6700, handler)
+    relative(0x6000, "loop")
+    label("letter")
+    report(40)
+    relative(0x6000, "loop")
+    label("shifted")
+    report(41)
+    relative(0x6000, "loop")
+    label("hide")
+    emit(0xA852)  # HideCursor
+    report(42)
+    relative(0x6000, "loop")
+    label("show")
+    emit(0xA853)  # ShowCursor
+    report(43)
+    relative(0x6000, "loop")
+
+    # J arrives while K has already been held across separate host polls.
+    # GetKeys must see both virtual key bits until their physical releases.
+    for name, branch, stage in (("overlap", 0x6700, 71), ("released", 0x6600, 72)):
+        label(name)
+        address("keys")
+        emit(0xA976)  # GetKeys
+        relative(0x41FA, "keys")  # LEA keys(PC),A0
+        for key in (0x26, 0x28):  # Macintosh J and K
+            emit(0x0828, key % 8, key // 8)  # BTST #bit,byte(A0)
+            relative(branch, "loop")
+        report(stage)
+        relative(0x6000, "loop")
+
+    label("modal")
+    emit(0x42A7)
+    word(0)
+    long(0)
+    long(-1)
+    emit(0xA97C, 0x261F)  # GetNewDialog, MOVE.L (SP)+,D3
+    report(50)
+    long(0)
+    address("item")
+    emit(0xA991, 0x2F03, 0xA983)  # ModalDialog; DisposDialog(D3)
+    report(51)
+    relative(0x6000, "loop")
+
+    label("down")
+    report(30)
+    emit(0x4267)
+    point()
+    address("found")
+    emit(0xA92C, 0x3A1F)  # FindWindow, MOVE.W (SP)+,D5
+    for part, handler in ((4, "drag"), (5, "grow"), (6, "close"), (7, "zoom"), (8, "zoom")):
+        emit(0x0C45, part)
+        relative(0x6700, handler)
+    relative(0x6000, "loop")
+
+    label("drag")
+    report(60)
+    found_window()
+    point()
+    address("drag_limits")
+    emit(0xA925)  # DragWindow
+    report(61)
+    relative(0x6000, "loop")
+
+    label("grow")
+    report(62)
+    emit(0x42A7)
+    found_window()
+    point()
+    address("grow_limits")
+    emit(0xA92B, 0x241F)  # GrowWindow; MOVE.L (SP)+,D2
+    relative(0x6700, "loop")
+    found_window()
+    emit(0x3F02, 0x4842, 0x3F02)  # Push width; SWAP D2; push height.
+    word(0x100)
+    emit(0xA91D)  # SizeWindow
+    report(63)
+    relative(0x6000, "loop")
+
+    label("close")
+    report(64)
+    emit(0x4267)
+    found_window()
+    point()
+    emit(0xA91E, 0x4A1F)  # TrackGoAway; TST.B (SP)+
+    relative(0x6700, "loop")
+    found_window()
+    emit(0xA914)  # DisposeWindow
+    report(65)
+    relative(0x6000, "loop")
+
+    label("zoom")
+    report(66)
+    emit(0x4267)
+    found_window()
+    point()
+    emit(0x3F05, 0xA83B, 0x4A1F)  # TrackBox; TST.B (SP)+
+    relative(0x6700, "loop")
+    found_window()
+    emit(0x3F05)
+    word(0x100)
+    emit(0xA83A)  # ZoomWindow
+    report(67)
+    relative(0x6000, "loop")
+
+    label("quit")
+    emit(0xA9F4)  # ExitToShell
+    data = {
+        "red_bounds": struct.pack(">4h", 64, 40, 216, 248),
+        "blue_bounds": struct.pack(">4h", 156, 211, 290, 420),
+        "red_title": b"\x03Red",
+        "blue_title": b"\x04Blue",
+        "red": struct.pack(">3H", 65535, 0, 0),
+        "blue": struct.pack(">3H", 0, 0, 65535),
+        "interior": struct.pack(">4h", 0, 0, 130, 195),
+        "drag_limits": struct.pack(">4h", 24, 0, 500, 700),
+        "grow_limits": struct.pack(">4h", 45, 60, 350, 390),
+        "event": bytes(16),
+        "keys": bytes(16),
+        "found": bytes(4),
+        "item": bytes(2),
+    }
+    for name, value in data.items():
+        label(name)
+        code.extend(value)
+        if len(code) % 2:
+            code.append(0)
+    for offset, name in references:
+        struct.pack_into(">h", code, offset, labels[name] - offset)
+
+    # A movable dialog with a single standard button in the DITL.
+    dlog = struct.pack(">4hHBBBBIH", 74, 430, 175, 592, 5, 1, 0, 0, 0, 0, 0) + b"\x05Modal"
+    ditl = struct.pack(">hI4hBB", 0, 0, 53, 26, 78, 124, 4, 2) + b"OK"
+    size = struct.pack(">HII", (1 << 14) | (1 << 7), 1024 * 1024, 1024 * 1024)
+    write_application(path, code1=code, size_resource=size,
+                      extra_resources={b"DLOG": (dlog,), b"DITL": (ditl,)})

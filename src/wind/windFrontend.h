@@ -21,14 +21,32 @@ private:
     bool observing_;
 };
 
+class ModalWindowScope
+{
+public:
+    explicit ModalWindowScope(WindowPtr window) noexcept;
+    ~ModalWindowScope();
+
+    ModalWindowScope(const ModalWindowScope&) = delete;
+    ModalWindowScope& operator=(const ModalWindowScope&) = delete;
+
+private:
+    WindowPtr previous_;
+};
+
 void resetWindowFrontend(bool windowManagerReady = false) noexcept;
 void windowFrontendCreated(WindowPeek window, INTEGER procId) noexcept;
 void windowFrontendClosed(WindowPtr window) noexcept;
 void windowFrontendDamage(WindowRect rect) noexcept;
 void flushWindowFrontend() noexcept;
+WindowPtr windowForFrontendId(WindowId id) noexcept;
+WindowId modalWindowFrontendId() noexcept;
+bool windowFrontendCanActivate() noexcept;
 void readWindowFrontendPixels(WindowId id, WindowRect rect, std::vector<uint32_t>& pixels);
 void windowFrontendOpenMenu(Rect bounds) noexcept;
 void windowFrontendCloseMenu() noexcept;
 void windowFrontendDragOutline(RgnHandle outline) noexcept;
+bool windowFrontendRetainsTrackingOutline() noexcept;
+bool windowFrontendGrowOutline(Rect bounds) noexcept;
 
 }

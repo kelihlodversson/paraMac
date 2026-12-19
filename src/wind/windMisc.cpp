@@ -15,6 +15,7 @@
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
 #include <wind/windFrontend.h>
+#include <vdriver/vdriver.h>
 #include <quickdraw/windowRaster.h>
 #include <rsys/hook.h>
 #include <MemoryMgr.h>
@@ -126,6 +127,8 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
     int drawn;
 
     bool onDesktop = (qdGlobals().thePort == LM(WMgrPort)) || (qdGlobals().thePort == guest_cast<GrafPtr>(LM(WMgrCPort)));
+    const bool retained = onDesktop && windowFrontendRetainsTrackingOutline();
+    bool cancelled = false;
     const auto showOutline = [onDesktop](RgnHandle outline) {
         if(onDesktop)
         {
@@ -146,11 +149,18 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
     if((drawn = PtInRect(p, slop)))
     {
         WindowUpdateScope update;
-        PaintRgn(rgn); /* was Frame */
+        if(!retained)
+            PaintRgn(rgn);
         showOutline(rgn);
     }
-    while(!GetOSEvent(mUpMask, &ev))
+    for(;;)
     {
+        const auto released = GetOSEvent(mUpMask, &ev);
+        if(vdriver && vdriver->trackingCancelled())
+        {
+            cancelled = true;
+            break;
+        }
         GlobalToLocal(&ev.where);
         Point ep = ev.where.get();
         if(PtInRect(ep, slop))
@@ -167,11 +177,12 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
             if(p.h != ep.h || p.v != ep.v)
             {
                 WindowUpdateScope update;
-                if(drawn)
+                if(drawn && !retained)
                     PaintRgn(rgn);
                 drawn = true;
                 OffsetRgn(rgn, ep.h - p.h, ep.v - p.v);
-                PaintRgn(rgn);
+                if(!retained)
+                    PaintRgn(rgn);
                 showOutline(rgn);
                 p.h = ep.h;
                 p.v = ep.v;
@@ -182,11 +193,14 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
             if(drawn)
             {
                 WindowUpdateScope update;
-                PaintRgn(rgn);
+                if(!retained)
+                    PaintRgn(rgn);
                 showOutline(nullptr);
             }
             drawn = false;
         }
+        if(released)
+            break;
         if(proc)
         {
             long saved0, saved1, saved2, saved3, savea0, savea1, savea2, savea3;
@@ -216,12 +230,13 @@ LONGINT Executor::C_DragTheRgn(RgnHandle rgn, Point startp, const Rect *limit,
     if(drawn)
     {
         WindowUpdateScope update;
-        PaintRgn(rgn);
+        if(!retained)
+            PaintRgn(rgn);
         showOutline(nullptr);
     }
     SetPenState(&ps);
     DisposeRgn(rh);
-    if(drawn)
+    if(drawn && !cancelled)
         return ((((LONGINT)p.v - startp.v) << 16) | (unsigned short)(p.h - startp.h));
     else
         return 0x80008000;

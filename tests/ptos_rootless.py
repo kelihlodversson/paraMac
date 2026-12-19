@@ -13,10 +13,11 @@ import tempfile
 import time
 
 from ptos_headless import qemu_command
+from ptos_input_guest import write_input_application
 from rootless_guest import write_window_application
 
 
-def run(target, kernel, executor, work, screenshot=None):
+def run(target, kernel, executor, work, screenshot=None, interactive=False, desktop=None):
     stage = work / "stage"
     stage.mkdir()
     disk, serial = work / "disk.img", work / "serial.log"
@@ -27,7 +28,16 @@ def run(target, kernel, executor, work, screenshot=None):
     shutil.copytree(kernel / "obj/ldso/runtime/GEMSYS", stage / "GEMSYS")
     shutil.copyfile(kernel / "obj/paramac-scene.tos", stage / "EMUCON.TOS")
     shutil.copyfile(executor, stage / "PARAMAC.PRG")
-    write_window_application(stage / "WINDOWS.BIN")
+    if desktop:
+        paratos, teradesk = desktop
+        shutil.copyfile(paratos, stage / "PARA.TOS")
+        for name in ("DESKTOP.PRG", "DESKTOP.RSC", "ICONS.RSC", "CICONS.RSC"):
+            shutil.copyfile(teradesk / name.lower(), stage / name)
+    if interactive:
+        write_input_application(stage / "WINDOWS.BIN")
+        (stage / "INPUT.TST").touch()
+    else:
+        write_window_application(stage / "WINDOWS.BIN")
     subprocess.run(["sh", kernel / "tools/mkhdisk.sh", disk, "33554432", *sorted(stage.iterdir())],
                    check=True)
 
@@ -83,10 +93,19 @@ def run(target, kernel, executor, work, screenshot=None):
             wait(at_stage)
             print(f"{target}: window scene stage {number} verified", flush=True)
 
+        def qmp(op, **args):
+            return command(process, op, **args)
+
         try:
             assert "QMP" in json.loads(process.stdout.readline())
-            command(process, "qmp_capabilities")
+            qmp("qmp_capabilities")
+            if interactive:
+                verify_window_focus(target, qmp, wait)
+                verify_tracking_capture(target, qmp, wait, colours)
             wait(lambda output: "ParaMac scene: GEM ready" in output, seconds=45)
+            if interactive:
+                verify_input(target, qmp, log, wait, colours, screenshot, capture)
+                return
             scene(11, green_overlap=True)
             scene(12, overlap=True, original=True)
             if screenshot:
@@ -109,13 +128,254 @@ def run(target, kernel, executor, work, screenshot=None):
     print(f"{target}: native GEM and two independent ParaMac windows passed all lifecycle checks")
 
 
+def key_edge(qmp, name, down):
+    qmp("input-send-event", events=[
+        {"type": "key", "data": {"key": {"type": "qcode", "data": name}, "down": down}}
+    ])
+
+
+def button_edge(qmp, down):
+    qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+
+
+def verify_tracking_capture(target, qmp, wait, colours):
+    def reached(phase):
+        wait(lambda output: f"ParaMac focus tracking: {phase}\r" in output
+             or f"ParaMac focus tracking: {phase}\n" in output)
+
+    def move(dx):
+        qmp("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": dx}}])
+
+    first, second = (35, 51), (75, 51)
+    dark, inverted = (0x22,) * 3, (0xdd,) * 3
+    reached("ready")
+    key_edge(qmp, "shift", True)
+    button_edge(qmp, True)
+    reached("shown")
+    wait(lambda _: colours(first, second) == {first: inverted, second: dark})
+    key_edge(qmp, "ctrl", True)
+    move(24)
+    reached("motion with shift")
+    key_edge(qmp, "shift", False)
+    reached("stationary modifier")
+    wait(lambda _: colours(first, second) == {first: dark, second: inverted})
+    qmp("send-key", keys=[{"type": "qcode", "data": "b"}], **{"hold-time": 80})
+    move(21)
+    reached("motion with control")
+    button_edge(qmp, False)
+    reached("released")
+    wait(lambda _: colours(second)[second] == dark)
+    key_edge(qmp, "ctrl", False)
+
+    reached("close ready")
+    button_edge(qmp, True)
+    reached("close shown")
+    wait(lambda _: colours(first)[first] == inverted)
+    key_edge(qmp, "shift", True)
+    reached("closed")
+    wait(lambda _: colours(first)[first] == dark)
+    button_edge(qmp, False)
+    key_edge(qmp, "shift", False)
+
+    reached("exit ready")
+    button_edge(qmp, True)
+    reached("exit shown")
+    wait(lambda _: colours(first)[first] == inverted)
+    key_edge(qmp, "d", True)
+    reached("exited")
+    wait(lambda _: colours(first)[first] != inverted)
+    button_edge(qmp, False)
+    key_edge(qmp, "d", False)
+    reached("PASS")
+    print(f"{target}: pointer capture, modifiers, tracking preview and cleanup verified", flush=True)
+
+
+def verify_window_focus(target, qmp, wait):
+    for mode in ("windowed", "windowless"):
+        def reached(phase):
+            wait(lambda output: f"ParaMac focus {mode}: {phase}" in output)
+
+        reached("ready")
+        key_edge(qmp, "shift", True)
+        key_edge(qmp, "a", True)
+        reached("shown")
+        qmp("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": 1}}])
+        key_edge(qmp, "b", True)
+        key_edge(qmp, "b", False)
+        reached("hovered")
+        button_edge(qmp, True)
+        reached("activated")
+        button_edge(qmp, False)
+        for name, down in (("a", False), ("shift", False), ("shift", True),
+                           ("a", True), ("a", False), ("shift", False)):
+            key_edge(qmp, name, down)
+        reached("PASS")
+        print(f"{target}: retained show preserved the {mode} keyboard context", flush=True)
+
+
+def verify_input(target, qmp, log, wait, colours, screenshot, capture):
+    def stage_count(number, output=None):
+        return len(re.findall(rf"^\s*SysBeep\(\s*{number}\s*\)", log() if output is None else output,
+                              re.MULTILINE))
+
+    def stage(number, count=1):
+        wait(lambda output: stage_count(number, output) >= count)
+        print(f"{target}: input stage {number}", flush=True)
+
+    def location(output):
+        positions = re.findall(r"ParaMac scene: pointer (\d+) (\d+)", output)
+        return tuple(map(int, positions[-1])) if positions else None
+
+    def move(x, y):
+        wait(location)
+        for _ in range(32):
+            here = location(log())
+            if here == (x, y):
+                return
+            delta = [max(-100, min(100, next_value - current)) for next_value, current in zip((x, y), here)]
+            qmp("input-send-event", events=[
+                {"type": "rel", "data": {"axis": axis, "value": step}}
+                for axis, step in zip(("x", "y"), delta) if step
+            ])
+            expected = tuple(current + step for current, step in zip(here, delta))
+            wait(lambda output: location(output) == expected, seconds=4)
+        raise RuntimeError(f"Pointer could not reach {(x, y)}")
+
+    def button(down):
+        button_edge(qmp, down)
+
+    def key(*keys):
+        qmp("send-key", keys=[{"type": "qcode", "data": value} for value in keys], **{"hold-time": 80})
+
+    def tap(x, y):
+        move(x, y)
+        button(True)
+        time.sleep(0.12)
+        button(False)
+
+    stage(20)
+    tap(85, 95)
+    stage(21)
+    assert stage_count(30) == stage_count(31) == 0, "Activation generated a guest button event"
+    if screenshot:
+        colours((85, 95))
+        shutil.copyfile(capture, screenshot)
+    key("a")
+    stage(40)
+    key("shift", "a")
+    stage(41)
+    key_edge(qmp, "k", True)
+    time.sleep(0.25)
+    key_edge(qmp, "j", True)
+    stage(71)
+    key_edge(qmp, "k", False)
+    key_edge(qmp, "j", False)
+    key("u")
+    stage(72)
+    key("h")
+    stage(42)
+    cursor_area = tuple((x, y) for x in range(85, 101) for y in range(95, 111))
+    red = (255, 0, 0)
+    wait(lambda _: all(pixel == red for pixel in colours(*cursor_area).values()))
+    key("s")
+    stage(43)
+    wait(lambda _: any(pixel != red for pixel in colours(*cursor_area).values()))
+    for direction, delta in (("up", 1), ("down", -1)):
+        qmp("input-send-event", events=[
+            {"type": "btn", "data": {"button": f"wheel-{direction}", "down": down}}
+            for down in (True, False)
+        ])
+        wait(lambda output: f"[wheel] EventSink dx=0 dy={delta} h=85 v=95" in output)
+    tap(85, 95)
+    stage(30)
+    stage(31)
+
+    # A title drag starts in the Mac window and releases over another owner.
+    move(105, 53)
+    button(True)
+    stage(60)
+    move(300, 112)
+    key_edge(qmp, "ctrl", True)
+    wait(lambda output: "ParaMac scene: GEM activated during capture" in output)
+    drag_outline = tuple((x, y) for x in range(441, 447) for y in range(114, 157))
+    wait(lambda _: any(pixel == (255, 255, 255) for pixel in colours(*drag_outline).values()))
+    time.sleep(0.12)
+    assert stage_count(61) == 0, "Losing keyboard focus ended the drag"
+    button(False)
+    stage(61)
+    stage(23)
+    key_edge(qmp, "ctrl", False)
+    wait(lambda _: colours((370, 171))[(370, 171)] == (255, 0, 0))
+    assert "ParaMac scene: GEM button" not in log(), "Drag leaked button input to GEM"
+    tap(370, 171)
+    stage(24, 2)
+
+    move(438, 268)
+    button(True)
+    stage(62)
+    move(478, 302)
+    grow_outline = tuple((x, y) for x in range(481, 486) for y in range(224, 266))
+    wait(lambda _: any(pixel == (255, 255, 255) for pixel in colours(*grow_outline).values()))
+    button(False)
+    stage(63)
+
+    key("m")
+    stage(50)
+    tap(380, 156)
+    assert stage_count(51) == 0, "The dialog exited after a click in another window"
+    tap(490, 140)
+    stage(51)
+
+    tap(245, 112)
+    stage(64)
+    stage(65)
+    tap(200, 145)
+    stage(23, 2)
+    key("g")
+    wait(lambda output: "ParaMac scene: GEM key 103" in output)
+    gem_releases = log().count("ParaMac scene: GEM button 0")
+    tap(200, 145)
+    wait(lambda output: output.count("ParaMac scene: GEM button 0") > gem_releases)
+    assert stage_count(40) == 1, "GEM key reached the Mac"
+
+    tap(380, 212)
+    stage(24, 3)
+    move(405, 146)
+    button(True)
+    stage(66)
+    button(False)
+    stage(67)
+
+    # Destroy the focused surface mid-gesture. Its release belongs to the
+    # retired capture, while subsequent keys must go to the native peer.
+    move(470, 310)
+    down = stage_count(30)
+    gem_releases = log().count("ParaMac scene: GEM button 0")
+    button(True)
+    stage(30, down + 1)
+    key("x")
+    wait(lambda output: "ParaMac scene: guest exited" in output)
+    button(False)
+    key("v")
+    wait(lambda output: "ParaMac scene: GEM key 118" in output)
+    assert log().count("ParaMac scene: GEM button 0") == gem_releases
+    wait(lambda output: "ParaMac scene: GEM exited" in output)
+    print(f"{target}: CUIS input, modal tracking, focus and exit cleanup passed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=("x32", "arm"))
     parser.add_argument("kernel", type=Path)
     parser.add_argument("executor", type=Path)
     parser.add_argument("--screenshot", type=Path, help="save the interleaved scene as a PPM image")
+    parser.add_argument("--input", action="store_true", help="drive the interactive Toolbox fixture")
+    parser.add_argument("--paratos", type=Path, help="ParaTOS executable to run TeraDesk with --input")
+    parser.add_argument("--teradesk", type=Path, help="directory with the TeraDesk program and resources")
     args = parser.parse_args()
+    if bool(args.paratos) != bool(args.teradesk) or (args.paratos and not args.input):
+        parser.error("--paratos and --teradesk must be supplied together with --input")
+    desktop = (args.paratos.resolve(), args.teradesk.resolve()) if args.paratos else None
 
     def timeout(signum, frame):
         raise TimeoutError("Timed out waiting for the QEMU monitor")
@@ -123,4 +383,5 @@ if __name__ == "__main__":
     signal.signal(signal.SIGALRM, timeout)
     signal.alarm(120)
     with tempfile.TemporaryDirectory(prefix="paramac-rootless-") as directory:
-        run(args.target, args.kernel.resolve(), args.executor.resolve(), Path(directory), args.screenshot)
+        run(args.target, args.kernel.resolve(), args.executor.resolve(), Path(directory),
+            args.screenshot, args.input, desktop)

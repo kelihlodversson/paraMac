@@ -9,6 +9,8 @@
 namespace Executor::Ptos
 {
 
+class InputSource;
+
 struct NativeWindow
 {
     int32_t handle;
@@ -41,8 +43,11 @@ public:
     virtual bool show(int32_t handle) = 0;
     virtual bool hide(int32_t handle) = 0;
     virtual bool destroy(int32_t handle) = 0;
-    virtual bool raise(int32_t handle) = 0;
+    virtual bool raise(int32_t handle, bool activateAcrossSessions) = 0;
     virtual uint32_t frontWindow() = 0;
+    virtual void trackingOutline(const WindowSurface*) {}
+    virtual InputSource* input() { return nullptr; }
+    virtual bool focused(int32_t) { return false; }
     virtual bool lockDisplay() = 0;
     virtual void unlockDisplay() = 0;
 };
@@ -58,7 +63,13 @@ public:
     ~RetainedWindows() override;
 
     bool present(std::shared_ptr<const WindowFrame> frame) override;
+    bool retainsTrackingOutline() const override { return true; }
     void retry();
+    InputSource* input() { return system_->input(); }
+    WindowId windowId(uint32_t publicId) const;
+    WindowId focusedWindow() const;
+    bool visible(WindowId id) const;
+    bool activate(WindowId id);
 
 private:
     struct Window
@@ -82,6 +93,7 @@ private:
     std::vector<uint32_t> pixels_;
     WindowId front_ = 0;
     bool pending_ = false;
+    bool outlineVisible_ = false;
 };
 
 }

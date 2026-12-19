@@ -90,11 +90,46 @@ void RetainedWindows::retry()
         present(frame_);
 }
 
+WindowId RetainedWindows::windowId(uint32_t publicId) const
+{
+    for(const auto& [id, window] : windows_)
+        if(window.visible && window.native->publicId == publicId)
+            return id;
+    return 0;
+}
+
+WindowId RetainedWindows::focusedWindow() const
+{
+    for(const auto& [id, window] : windows_)
+        if(window.visible && system_->focused(window.native->handle))
+            return id;
+    return 0;
+}
+
+bool RetainedWindows::visible(WindowId id) const
+{
+    const auto window = windows_.find(id);
+    return window != windows_.end() && window->second.visible;
+}
+
+bool RetainedWindows::activate(WindowId id)
+{
+    const auto window = windows_.find(id);
+    return window != windows_.end() && window->second.visible &&
+           system_->raise(window->second.native->handle, true);
+}
+
 void RetainedWindows::update()
 {
     const bool fullRefresh = pending_;
     pending_ = false;
     const auto& surfaces = frame_->surfaces;
+    const auto outline = std::ranges::find(surfaces, WindowRole::dragOutline, &WindowSurface::role);
+    if(outline != surfaces.end() || outlineVisible_)
+    {
+        outlineVisible_ = outline != surfaces.end();
+        system_->trackingOutline(outlineVisible_ ? &*outline : nullptr);
+    }
     for(auto it = windows_.begin(); it != windows_.end();)
     {
         const auto surface = std::ranges::find(surfaces, it->first, &WindowSurface::id);
@@ -134,15 +169,16 @@ void RetainedWindows::update()
             pending_ = true;
     }
 
-    // SHOW places new windows at the front. For an existing window, raise it
-    // only when our previous front still owns the global front position.
+    // SHOW places new windows at the front. An existing window can follow the
+    // guest order when our previous front still owns both stacking and focus.
     if(newFront && front_ && newFront != front_)
     {
         const auto previous = windows_.find(front_);
         const auto& current = windows_.at(newFront);
         if(previous != windows_.end() && previous->second.visible && current.visible &&
            system_->frontWindow() == previous->second.native->publicId &&
-           !system_->raise(current.native->handle))
+           system_->focused(previous->second.native->handle) &&
+           !system_->raise(current.native->handle, false))
         {
             pending_ = true;
             return;

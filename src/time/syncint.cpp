@@ -4,6 +4,9 @@
 #include <PowerCore.h>
 #include <base/debugger.h>
 #include <base/profiling.h>
+#if PARAMAC_PTOS
+#include <vdriver/vdriver.h>
+#endif
 
 #include <chrono>
 #include <array>
@@ -374,6 +377,11 @@ void Executor::syncint_shutdown()
 
 void Executor::syncint_wait_interrupt()
 {
+#if PARAMAC_PTOS
+    // The alarm can run between this test and Fpoll. The frontend bounds the
+    // wait so that even a signal delivered in that interval cannot strand it.
+    if(!INTERRUPT_PENDING() && !(vdriver && vdriver->waitForInput()))
+#endif
     timer.wait();
     syncint_check_interrupt();
 }
