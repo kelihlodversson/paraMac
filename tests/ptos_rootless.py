@@ -612,8 +612,11 @@ def verify_menus(target, qmp, log, wait, colours, screenshot, capture):
     wait(lambda _: any(pixel == (0, 0, 0) and before_submenu[point] != pixel
                        for point, pixel in colours(*submenu).items()))
     move(162, 46)
+    # The kernel pointer can reach the submenu before MenuSelect handles the
+    # motion. Wait for the item's highlighted background before releasing.
+    submenu_background = (140, 38)
+    wait(lambda _: colours(submenu_background)[submenu_background] == (0, 0, 0))
     if screenshot:
-        colours(menu)
         shutil.copyfile(capture, screenshot)
     button_edge(qmp, False)
     stage(82)
