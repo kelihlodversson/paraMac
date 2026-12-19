@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import time
 
-from ptos_headless import qemu_command
+from ptos_headless import TARGET_DRIVERS, qemu_command
 from ptos_input_guest import write_input_application
 from rootless_guest import write_window_application
 from headless_smoke import build_resource_fork
@@ -114,8 +114,9 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
             executable = teradesk / "DESKTOP.PRG"
             with executable.open("rb") as binary:
                 header = binary.read(20)
-            machine = 62 if target == "x32" else 40
-            if header[:6] != b"\x7fELF\x01\x01" or int.from_bytes(header[18:20], "little") != machine:
+            machine = {"x32": 62, "arm": 40, "m68k": 4}[target]
+            endian, encoding = ("big", 2) if target == "m68k" else ("little", 1)
+            if header[:6] != b"\x7fELF\x01" + bytes([encoding]) or int.from_bytes(header[18:20], endian) != machine:
                 raise ValueError(f"{executable} must be the native pTOS {target} build")
         shutil.copyfile(executable, stage / "DESKTOP.PRG")
         for name in ("DESKTOP.RSC", "ICONS.RSC", "CICONS.RSC"):
@@ -333,7 +334,7 @@ def verify_teradesk(qmp, log, wait, colours, screenshot, capture):
         time.sleep(0.06)
         button_edge(qmp, False)
         time.sleep(0.06)
-    wait(lambda output: re.search(r"SysBeep\(\s*91\s*\)", output))
+    wait(lambda output: re.search(r"SysBeep\(\s*91\s*\)", output), seconds=35)
     red, blue = (83, 91), (388, 212)
     wait(lambda _: colours(red, blue) == {red: (255, 0, 0), blue: (0, 0, 255)})
     if screenshot:
@@ -502,8 +503,10 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     key_edge(qmp, "ctrl", False)
     wait(lambda _: colours((370, 171))[(370, 171)] == (255, 0, 0))
     assert "ParaMac scene: GEM button" not in log(), "Drag leaked button input to GEM"
+    red_activations = stage_count(21)
     tap(370, 171)
     stage(24, 2)
+    stage(21, red_activations + 1)
 
     move(438, 268)
     button(True)
@@ -533,8 +536,10 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     wait(lambda output: output.count("ParaMac scene: GEM button 0") > gem_releases)
     assert stage_count(40) == 1, "GEM key reached the Mac"
 
+    blue_activations = stage_count(22)
     tap(380, 212)
     stage(24, 3)
+    stage(22, blue_activations + 1)
     move(405, 146)
     button(True)
     stage(66)
@@ -667,7 +672,7 @@ def verify_menus(target, qmp, log, wait, colours, screenshot, capture):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("x32", "arm"))
+    parser.add_argument("target", choices=TARGET_DRIVERS)
     parser.add_argument("kernel", type=Path)
     parser.add_argument("executor", type=Path)
     parser.add_argument("--screenshot", type=Path, help="save the interleaved scene as a PPM image")
