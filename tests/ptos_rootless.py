@@ -640,6 +640,8 @@ def verify_menus(target, qmp, log, wait, colours, screenshot, capture):
     qmp("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": 1}}])
     wait(lambda output: "ParaMac scene: GEM released display" in output)
     wait(lambda output: "ParaMac scene: menu height 26" in output)
+    # Use the position after the release motion for the next relative move.
+    wait(lambda output: "ParaMac scene: pointer 621 320" in output)
 
     tap(310, 129)
     wait(lambda _: colours(bar)[bar] == gem_bar)
