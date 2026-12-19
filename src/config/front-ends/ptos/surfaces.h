@@ -10,6 +10,7 @@ namespace Executor::Ptos
 {
 
 class InputSource;
+using ReadScreen = std::function<void(WindowRect, std::vector<uint32_t>&)>;
 
 struct NativeWindow
 {
@@ -46,13 +47,14 @@ public:
     virtual bool raise(int32_t handle, bool activateAcrossSessions) = 0;
     virtual uint32_t frontWindow() = 0;
     virtual void trackingOutline(const WindowSurface*) {}
+    virtual void presentMenus(const WindowFrame&, bool) {}
     virtual InputSource* input() { return nullptr; }
     virtual bool focused(int32_t) { return false; }
     virtual bool lockDisplay() = 0;
     virtual void unlockDisplay() = 0;
 };
 
-std::unique_ptr<WindowSystem> openWindowSystem(WindowRect& display);
+std::unique_ptr<WindowSystem> openWindowSystem(WindowRect& display, ReadScreen readScreen);
 
 class RetainedWindows final : public WindowFrontend
 {
@@ -64,7 +66,9 @@ public:
 
     bool present(std::shared_ptr<const WindowFrame> frame) override;
     bool retainsTrackingOutline() const override { return true; }
+    bool retainsMenus() const override { return true; }
     void retry();
+    void retryMenus();
     InputSource* input() { return system_->input(); }
     WindowId windowId(uint32_t publicId) const;
     WindowId focusedWindow() const;

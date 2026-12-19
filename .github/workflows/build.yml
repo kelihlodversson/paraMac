@@ -164,8 +164,15 @@ jobs:
         run: |
           python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf --input
 
+      - name: Switch and track the Macintosh and GEM menus in QEMU
+        run: |
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+            --menus --screenshot "build/ptos/paramac-menus-$PTOS_TARGET.ppm"
+
       - name: Upload the QEMU screenshot
         uses: actions/upload-artifact@v7
         with:
           name: paramac-rootless-${{ matrix.target }}
-          path: build/ptos/paramac-${{ matrix.target }}.ppm
+          path: |
+            build/ptos/paramac-${{ matrix.target }}.ppm
+            build/ptos/paramac-menus-${{ matrix.target }}.ppm

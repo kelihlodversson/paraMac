@@ -17,7 +17,7 @@ from ptos_input_guest import write_input_application
 from rootless_guest import write_window_application
 
 
-def run(target, kernel, executor, work, screenshot=None, interactive=False, desktop=None):
+def run(target, kernel, executor, work, screenshot=None, interactive=False, desktop=None, menus=False):
     stage = work / "stage"
     stage.mkdir()
     disk, serial = work / "disk.img", work / "serial.log"
@@ -33,9 +33,9 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
         shutil.copyfile(paratos, stage / "PARA.TOS")
         for name in ("DESKTOP.PRG", "DESKTOP.RSC", "ICONS.RSC", "CICONS.RSC"):
             shutil.copyfile(teradesk / name.lower(), stage / name)
-    if interactive:
-        write_input_application(stage / "WINDOWS.BIN")
-        (stage / "INPUT.TST").touch()
+    if interactive or menus:
+        write_input_application(stage / "WINDOWS.BIN", menus=menus)
+        (stage / ("MENU.TST" if menus else "INPUT.TST")).touch()
     else:
         write_window_application(stage / "WINDOWS.BIN")
     subprocess.run(["sh", kernel / "tools/mkhdisk.sh", disk, "33554432", *sorted(stage.iterdir())],
@@ -106,6 +106,9 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
             if interactive:
                 verify_input(target, qmp, log, wait, colours, screenshot, capture)
                 return
+            if menus:
+                verify_menus(target, qmp, log, wait, colours, screenshot, capture)
+                return
             scene(11, green_overlap=True)
             scene(12, overlap=True, original=True)
             if screenshot:
@@ -136,6 +139,30 @@ def key_edge(qmp, name, down):
 
 def button_edge(qmp, down):
     qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+
+def move_pointer(qmp, log, wait, x, y):
+    def location(output):
+        positions = re.findall(r"ParaMac scene: pointer (\d+) (\d+)", output)
+        return tuple(map(int, positions[-1])) if positions else None
+
+    wait(location)
+    for _ in range(32):
+        here = location(log())
+        if here == (x, y):
+            return
+        delta = [max(-100, min(100, next_value - current)) for next_value, current in zip((x, y), here)]
+        qmp("input-send-event", events=[
+            {"type": "rel", "data": {"axis": axis, "value": step}}
+            for axis, step in zip(("x", "y"), delta) if step
+        ])
+        expected = tuple(current + step for current, step in zip(here, delta))
+        wait(lambda output: location(output) == expected, seconds=4)
+    raise RuntimeError(f"Pointer could not reach {(x, y)}")
+
+
+def send_key(qmp, *keys):
+    qmp("send-key", keys=[{"type": "qcode", "data": value} for value in keys], **{"hold-time": 80})
+
 
 
 def verify_tracking_capture(target, qmp, wait, colours):
@@ -222,30 +249,14 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
         wait(lambda output: stage_count(number, output) >= count)
         print(f"{target}: input stage {number}", flush=True)
 
-    def location(output):
-        positions = re.findall(r"ParaMac scene: pointer (\d+) (\d+)", output)
-        return tuple(map(int, positions[-1])) if positions else None
-
     def move(x, y):
-        wait(location)
-        for _ in range(32):
-            here = location(log())
-            if here == (x, y):
-                return
-            delta = [max(-100, min(100, next_value - current)) for next_value, current in zip((x, y), here)]
-            qmp("input-send-event", events=[
-                {"type": "rel", "data": {"axis": axis, "value": step}}
-                for axis, step in zip(("x", "y"), delta) if step
-            ])
-            expected = tuple(current + step for current, step in zip(here, delta))
-            wait(lambda output: location(output) == expected, seconds=4)
-        raise RuntimeError(f"Pointer could not reach {(x, y)}")
+        move_pointer(qmp, log, wait, x, y)
 
     def button(down):
         button_edge(qmp, down)
 
     def key(*keys):
-        qmp("send-key", keys=[{"type": "qcode", "data": value} for value in keys], **{"hold-time": 80})
+        send_key(qmp, *keys)
 
     def tap(x, y):
         move(x, y)
@@ -363,13 +374,118 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     print(f"{target}: CUIS input, modal tracking, focus and exit cleanup passed")
 
 
+def verify_menus(target, qmp, log, wait, colours, screenshot, capture):
+    def move(x, y):
+        move_pointer(qmp, log, wait, x, y)
+
+    def stage(number, count=1):
+        wait(lambda output: len(re.findall(rf"^\s*SysBeep\(\s*{number}\s*\)", output, re.MULTILINE)) >= count)
+        print(f"{target}: menu stage {number}", flush=True)
+
+    def tap(x, y):
+        move(x, y)
+        button_edge(qmp, True)
+        time.sleep(0.12)
+        button_edge(qmp, False)
+
+    # Sample outside either title so cursor and highlight changes do not
+    # masquerade as an ownership change.
+    bar = (700, 4)
+    menu = (9, 23)
+    stage(20)
+    gem_bar = colours(bar)[bar]
+    tap(85, 95)
+    stage(21)
+    wait(lambda _: colours(bar)[bar] != gem_bar)
+    mac_bar = colours(bar)[bar]
+    before = colours(menu)[menu]
+
+    move(19, 9)
+    button_edge(qmp, True)
+    wait(lambda _: colours(menu)[menu] != before)
+    if screenshot:
+        shutil.copyfile(capture, screenshot)
+    move(24, 27)
+    button_edge(qmp, False)
+    stage(81)
+    wait(lambda _: colours(menu)[menu] == before)
+
+    move(19, 9)
+    button_edge(qmp, True)
+    wait(lambda _: colours(menu)[menu] != before)
+    move(45, 43)
+    submenu = tuple((x, y) for x in range(139, 158, 2) for y in range(32, 54, 2))
+    wait(lambda _: any(pixel == (0, 0, 0) for pixel in colours(*submenu).values()))
+    move(162, 46)
+    if screenshot:
+        colours(menu)
+        shutil.copyfile(capture, screenshot)
+    button_edge(qmp, False)
+    stage(82)
+    wait(lambda _: colours(menu)[menu] == before)
+
+    move(19, 9)
+    button_edge(qmp, True)
+    wait(lambda _: colours(menu)[menu] != before)
+    send_key(qmp, "esc")
+    stage(83)
+    button_edge(qmp, False)
+    wait(lambda _: colours(menu)[menu] == before)
+    send_key(qmp, "alt", "o")
+    stage(84)
+
+    # A foreign display update keeps the old, shorter bar committed until
+    # ParaMac can acquire the display and publish the replacement.
+    move(620, 320)
+    wait(lambda output: "ParaMac scene: GEM holds display" in output)
+    send_key(qmp, "t")
+    stage(87)
+    assert "ParaMac scene: GEM released display" not in log()
+    assert "ParaMac scene: menu height 26" not in log()
+    qmp("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": 1}}])
+    wait(lambda output: "ParaMac scene: GEM released display" in output)
+    wait(lambda output: "ParaMac scene: menu height 26" in output)
+
+    tap(310, 129)
+    wait(lambda _: colours(bar)[bar] == gem_bar)
+    tap(85, 95)
+    wait(lambda _: colours(bar)[bar] == mac_bar)
+    tap(310, 129)
+    wait(lambda _: colours(bar)[bar] == gem_bar)
+    tap(85, 95)
+    wait(lambda _: colours(bar)[bar] == mac_bar)
+
+    send_key(qmp, "w")
+    stage(85)
+    wait(lambda _: colours(bar)[bar] == gem_bar)
+    send_key(qmp, "w")
+    wait(lambda output: "ParaMac scene: windowless Mac activated" in output)
+    wait(lambda _: colours(bar)[bar] == mac_bar)
+    move(19, 9)
+    button_edge(qmp, True)
+    tall_menu = (9, 29)
+    wait(lambda _: colours(tall_menu)[tall_menu] == (0, 0, 0))
+    move(24, 34)
+    button_edge(qmp, False)
+    stage(81, 2)
+    send_key(qmp, "alt", "o")
+    stage(84, 2)
+    send_key(qmp, "x")
+    wait(lambda output: "ParaMac scene: guest exited" in output and colours(bar)[bar] == gem_bar)
+    send_key(qmp, "v")
+    wait(lambda output: "ParaMac scene: GEM exited" in output)
+    print(f"{target}: menu tracking, cancellation and ownership verified", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=("x32", "arm"))
     parser.add_argument("kernel", type=Path)
     parser.add_argument("executor", type=Path)
     parser.add_argument("--screenshot", type=Path, help="save the interleaved scene as a PPM image")
-    parser.add_argument("--input", action="store_true", help="drive the interactive Toolbox fixture")
+    fixture = parser.add_mutually_exclusive_group()
+    fixture.add_argument("--input", action="store_true", help="drive the interactive Toolbox fixture")
+    fixture.add_argument("--menus", action="store_true", help="test the shared Macintosh and GEM menu bar")
     parser.add_argument("--paratos", type=Path, help="ParaTOS executable to run TeraDesk with --input")
     parser.add_argument("--teradesk", type=Path, help="directory with the TeraDesk program and resources")
     args = parser.parse_args()
@@ -384,4 +500,4 @@ if __name__ == "__main__":
     signal.alarm(120)
     with tempfile.TemporaryDirectory(prefix="paramac-rootless-") as directory:
         run(args.target, args.kernel.resolve(), args.executor.resolve(), Path(directory),
-            args.screenshot, args.input, desktop)
+            args.screenshot, args.input, desktop, menus=args.menus)

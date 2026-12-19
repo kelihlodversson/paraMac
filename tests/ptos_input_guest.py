@@ -5,7 +5,7 @@ import struct
 from headless_smoke import write_application
 
 
-def write_input_application(path):
+def write_input_application(path, menus=False):
     code = bytearray(struct.pack(">HH", 0, 1))
     labels, references = {}, []
 
@@ -60,11 +60,36 @@ def write_input_application(path):
     def found_window():
         relative(0x2F3A, "found")  # MOVE.L found(PC),-(SP)
 
+    def install_menu(reg, identifier, name, before):
+        emit(0x42A7)
+        word(identifier)
+        address(f"{name}_title")
+        emit(0xA931, 0x201F | reg << 9)  # NewMenu, MOVE.L (SP)+,Dn
+        emit(0x2F00 | reg)
+        address(name)
+        emit(0xA933)  # AppendMenu
+        emit(0x2F00 | reg)
+        word(before)
+        emit(0xA935)  # InsertMenu
+
     emit(0x486D, 0xFFFC, 0xA86E, 0xA912, 0xA850)  # InitGraf, InitWindows, InitCursor
     long(0)
     emit(0xA97B)  # InitDialogs
     window(6, "red")
     window(7, "blue")
+    if menus:
+        emit(0xA930)  # InitMenus
+        install_menu(3, 100, "file", 0)
+        install_menu(4, 101, "more", 0xffff)
+        emit(0x2F03)
+        word(2)
+        word(0x1b)
+        emit(0xA84F)  # SetItemCmd(File, 2, hMenuCmd)
+        emit(0x2F03)
+        word(2)
+        word(101)
+        emit(0xA944)  # SetItemMark(File, 2, submenu ID)
+        emit(0xA937)  # DrawMenuBar
     report(20)
 
     label("loop")
@@ -111,6 +136,21 @@ def write_input_application(path):
     relative(0x6000, "loop")
 
     label("key")
+    if menus:
+        emit(0x0C28, ord("w"), 5)
+        relative(0x6700, "windowless")
+        emit(0x0C28, ord("t"), 5)
+        relative(0x6700, "taller_bar")
+        emit(0x0828, 0, 14)  # cmdKey
+        relative(0x6700, "normal_key")
+        emit(0x42A7, 0x7000, 0x1028, 5, 0x3F00, 0xA93E, 0x201F)  # MenuKey(event char)
+        emit(0x0C80, 100, 1)
+        relative(0x6600, "loop")
+        report(84)
+        word(0)
+        emit(0xA938)
+        relative(0x6000, "loop")
+        label("normal_key")
     for character, handler in (("x", "quit"), ("m", "modal"), ("a", "letter"), ("A", "shifted"),
                                ("h", "hide"), ("s", "show"), ("j", "overlap"), ("u", "released")):
         emit(0x0C28, ord(character), 5)  # CMPI.B #character,event.message+3(A0)
@@ -163,6 +203,9 @@ def write_input_application(path):
     point()
     address("found")
     emit(0xA92C, 0x3A1F)  # FindWindow, MOVE.W (SP)+,D5
+    if menus:
+        emit(0x0C45, 1)  # inMenuBar
+        relative(0x6700, "menu")
     for part, handler in ((4, "drag"), (5, "grow"), (6, "close"), (7, "zoom"), (8, "zoom")):
         emit(0x0C45, part)
         relative(0x6700, handler)
@@ -218,6 +261,34 @@ def write_input_application(path):
     report(67)
     relative(0x6000, "loop")
 
+    if menus:
+        label("menu")
+        emit(0x42A7)
+        point()
+        emit(0xA93D, 0x201F)  # MenuSelect, MOVE.L (SP)+,D0
+        for identifier, result in ((100, "file_selected"), (101, "more_selected")):
+            emit(0x0C80, identifier, 1)
+            relative(0x6700, result)
+        report(83)
+        relative(0x6000, "menu_done")
+        label("file_selected")
+        report(81)
+        relative(0x6000, "menu_done")
+        label("more_selected")
+        report(82)
+        label("menu_done")
+        word(0)
+        emit(0xA938)  # HiliteMenu(0)
+        relative(0x6000, "loop")
+        label("windowless")
+        emit(0x2F06, 0xA916, 0x2F07, 0xA916)  # HideWindow for both
+        report(85)
+        relative(0x6000, "loop")
+        label("taller_bar")
+        emit(0x31FC, 26, 0x0BAA, 0xA937)  # Set MBarHeight; DrawMenuBar
+        report(87)
+        relative(0x6000, "loop")
+
     label("quit")
     emit(0xA9F4)  # ExitToShell
     data = {
@@ -235,6 +306,10 @@ def write_input_application(path):
         "found": bytes(4),
         "item": bytes(2),
     }
+    if menus:
+        for name, value in (("file_title", b"File"), ("more_title", b"More"),
+                            ("file", b"Open/O;More choices"), ("more", b"Submenu item")):
+            data[name] = bytes([len(value)]) + value
     for name, value in data.items():
         label(name)
         code.extend(value)
