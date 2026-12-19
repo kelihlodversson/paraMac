@@ -597,9 +597,13 @@ def verify_menus(target, qmp, log, wait, colours, screenshot, capture):
     move(19, 9)
     button_edge(qmp, True)
     wait(lambda _: colours(menu)[menu] != before)
-    move(45, 43)
     submenu = tuple((x, y) for x in range(139, 158, 2) for y in range(32, 54, 2))
-    wait(lambda _: any(pixel == (0, 0, 0) for pixel in colours(*submenu).values()))
+    # The Red document's title bar is behind the submenu. Require a new
+    # black pixel so its existing lettering cannot satisfy the wait.
+    before_submenu = colours(*submenu)
+    move(45, 43)
+    wait(lambda _: any(pixel == (0, 0, 0) and before_submenu[point] != pixel
+                       for point, pixel in colours(*submenu).items()))
     move(162, 46)
     if screenshot:
         colours(menu)
