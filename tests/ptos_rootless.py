@@ -41,6 +41,11 @@ options=
     maxd=100
     mode=0
     attr=0x0030
+    dpat=7
+    dcol=3
+}
+deskicons=
+{
 }
 applications=
 {
@@ -48,11 +53,10 @@ applications=
     {
         path=C:\PARAMAC.PRG
         cmdl=--logtraps@--logtraps-filter=SysBeep,AE*,FSp*@C:\WINDOWS.BIN@%f
-        envr=HOME=C:\
         atype=
         {
             appt=0
-            flag=0x2000
+            flag=0x2001
         }
         doctypes=
         {
@@ -103,8 +107,18 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
     shutil.copyfile(executor, stage / "PARAMAC.PRG")
     if desktop:
         paratos, teradesk = desktop
-        shutil.copyfile(paratos, stage / "PARA.TOS")
-        for name in ("DESKTOP.PRG", "DESKTOP.RSC", "ICONS.RSC", "CICONS.RSC"):
+        if paratos:
+            shutil.copyfile(paratos, stage / "PARA.TOS")
+            executable = teradesk / "desktop.prg"
+        else:
+            executable = teradesk / "DESKTOP.PRG"
+            with executable.open("rb") as binary:
+                header = binary.read(20)
+            machine = 62 if target == "x32" else 40
+            if header[:6] != b"\x7fELF\x01\x01" or int.from_bytes(header[18:20], "little") != machine:
+                raise ValueError(f"{executable} must be the native pTOS {target} build")
+        shutil.copyfile(executable, stage / "DESKTOP.PRG")
+        for name in ("DESKTOP.RSC", "ICONS.RSC", "CICONS.RSC"):
             shutil.copyfile(teradesk / name.lower(), stage / name)
     if integration:
         write_input_application(stage / "WINDOWS.BIN", desktop=True)
@@ -298,7 +312,9 @@ def verify_integration(qmp, log, wait, colours, screenshot, capture):
 
 
 def verify_teradesk(qmp, log, wait, colours, screenshot, capture):
-    wait(lambda output: "TeraDesk menu ready" in output, seconds=45)
+    wait(lambda output: "Native TeraDesk desktop ready" in output, seconds=45)
+    background = (1000, 500)
+    wait(lambda _: colours(background).get(background) == (0, 255, 0))
     document = (175, 164)
     move_pointer(qmp, log, wait, *document)
     for _ in range(2):
@@ -644,12 +660,15 @@ if __name__ == "__main__":
     fixture.add_argument("--input", action="store_true", help="drive the interactive Toolbox fixture")
     fixture.add_argument("--menus", action="store_true", help="test the shared Macintosh and GEM menu bar")
     fixture.add_argument("--integration", action="store_true", help="test desktop launch, clipboard and quit")
-    parser.add_argument("--paratos", type=Path, help="ParaTOS executable to run TeraDesk")
-    parser.add_argument("--teradesk", type=Path, help="directory with the TeraDesk program and resources")
+    parser.add_argument("--paratos", type=Path, help="optional ParaTOS executable for the classic input test")
+    parser.add_argument("--teradesk", type=Path, help="directory with the native TeraDesk program and resources")
     args = parser.parse_args()
-    if bool(args.paratos) != bool(args.teradesk) or (args.paratos and not (args.input or args.integration)):
-        parser.error("--paratos and --teradesk must be supplied together with --input or --integration")
-    desktop = (args.paratos.resolve(), args.teradesk.resolve()) if args.paratos else None
+    if args.paratos and not (args.input and args.teradesk):
+        parser.error("--paratos requires --input and --teradesk")
+    if args.teradesk and not (args.input or args.integration):
+        parser.error("--teradesk requires --input or --integration")
+    desktop = (args.paratos.resolve() if args.paratos else None,
+               args.teradesk.resolve()) if args.teradesk else None
 
     def timeout(signum, frame):
         raise TimeoutError("Timed out waiting for the QEMU monitor")

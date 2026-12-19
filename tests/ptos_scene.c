@@ -223,7 +223,8 @@ int main(void)
 {
     char *args[] = {"C:\\PARAMAC.PRG", "--logtraps", "--logtraps-filter=SysBeep",
                     "C:\\WINDOWS.BIN", NULL};
-    char *desktop_args[] = {"C:\\PARA.TOS", "C:\\DESKTOP.PRG", NULL};
+    char *desktop_args[] = {"C:\\DESKTOP.PRG", NULL};
+    char *classic_desktop_args[] = {"C:\\PARA.TOS", "C:\\DESKTOP.PRG", NULL};
     char *env[] = {NULL};
     char *input_env[] = {"EXECUTOR_WHEEL_DEBUG=1", NULL};
     CUIS_DISPLAY_STATE display;
@@ -250,23 +251,33 @@ int main(void)
     const long integration_test = Fopen("C:\\DESKTOP.TST", 0);
     if(integration_test >= 0)
         REQUIRE(Fclose(integration_test) == 0);
-    desktop = Fopen(desktop_args[0], 0);
+    char **launcher = desktop_args;
+    desktop = Fopen(classic_desktop_args[0], 0);
     if(desktop >= 0)
     {
         REQUIRE(Fclose(desktop) == 0);
-        REQUIRE((desktop = Pexecve(100, desktop_args[0], desktop_args, env)) > 0);
+        launcher = classic_desktop_args;
+    }
+    desktop = Fopen(launcher[0], 0);
+    if(desktop >= 0)
+    {
+        const short needed = APCI_HASMBAR | (launcher == desktop_args ? APCI_HASDESK : 0);
+        REQUIRE(Fclose(desktop) == 0);
+        REQUIRE((desktop = Pexecve(100, launcher[0], launcher, env)) > 0);
         for(attempt = 0; attempt < 400; ++attempt)
         {
             /* AES appl_find uses the 0xffff selector for a PROCESS PID. */
             const short id = appl_find((const char *)(0xffff0000UL | (unsigned short)desktop));
             short capabilities;
-            if(id > 0 && appl_control(id, APC_INFO, &capabilities) && (capabilities & APCI_HASMBAR))
+            if(id > 0 && appl_control(id, APC_INFO, &capabilities) &&
+               (capabilities & needed) == needed)
                 break;
             REQUIRE(Pwaitpid((short)desktop, 1, NULL) == 0);
             REQUIRE(Fpoll(NULL, 0, 25) == 0);
         }
         REQUIRE(attempt < 400);
-        puts("ParaMac scene: TeraDesk menu ready");
+        puts(launcher == desktop_args ? "ParaMac scene: Native TeraDesk desktop ready" :
+                                       "ParaMac scene: TeraDesk menu ready");
         fflush(stdout);
     }
     if(integration_test >= 0)

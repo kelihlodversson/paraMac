@@ -10,7 +10,7 @@
   lets the Macintosh handler run outside the pump so a save dialog can
   continue receiving input. The CUIS wait request needs a nonzero minimum
   when it includes mailbox readiness.
-- The TeraDesk regression supplies a local environment with `HOME`.
-  The pinned libaes rejected the inherited classic environment while
-  parsing the otherwise valid extended launch. TeraDesk supplies its local
-  environment through the existing `SW_ENVIRON` launch field.
+- Native TeraDesk uses a separate ELF process and passes its ARGV launch
+  through `shel_writeve`. The test's `deskicons` section installs its
+  background with `WF_NEWDESK`. The test checks the desktop registration
+  and a painted background pixel before opening the associated document.

@@ -19,9 +19,9 @@ can read the same startup files through `CountAppFiles` and `GetAppFiles`.
 Invalid application or document paths are reported on stderr with exit status
 1. Document associations start a new process for each invocation.
 
-In TeraDesk's **Set applications** dialog, install `C:\PARAMAC.PRG` as a
-multitasking GEM application. Leave **ARGV** off with the pinned libaes and
-keep the expanded command within the classic 125-byte TeraDesk command tail.
+In native TeraDesk's **Set applications** dialog, install `C:\PARAMAC.PRG`
+as a multitasking GEM application. Enable **ARGV** to pass the command as
+an argument vector.
 Use these command lines and document masks:
 
 | What to open | Command line | Example document mask |
@@ -33,11 +33,6 @@ Use these command lines and document masks:
 Choose masks that match the actual packaging. To install multiple command
 lines, give each installation its own executable name, such as `MACPAINT.PRG`
 for the document handler.
-
-Set **Local environment** to `HOME=C:\` when running TeraDesk under ParaTOS
-with an inherited classic environment that libaes rejects. This supplies an
-explicit launch environment. Use the desired home path if ParaMac should
-store its settings elsewhere.
 
 Keep MacBinary and AppleSingle containers intact. For AppleDouble files, keep
 the data file and its `._name` or `%name` companion together. Pass the data
@@ -87,11 +82,13 @@ windows. A native GEM peer uses the libaes shell and application APIs to launch
 it, raise both personalities, exchange non-ASCII text, and request a graceful
 quit. The guest checks the document event, Finder type and creator, and a
 resource in the AppleDouble companion. The GEM peer compares the original data
-and companion files after exit. The same test can also drive the document
-association through TeraDesk under ParaTOS:
+and companion files after exit. CI also boots the
+[native TeraDesk build](https://github.com/kelihlodversson/teradesk#building-for-ptos),
+waits for its desktop background to paint, and opens an associated document
+from its directory window. To run that test with a matching TeraDesk build:
 
 ```sh
 python3 tests/ptos_rootless.py arm build/ptos-kernel build/ptos/paramac.elf \
-    --integration --paratos /path/to/para.tos --teradesk /path/to/teradesk \
+    --integration --teradesk /path/to/teradesk/build/ptos-arm \
     --screenshot build/ptos/paramac-teradesk-arm.ppm
 ```

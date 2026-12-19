@@ -174,6 +174,21 @@ jobs:
           python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
             --integration --screenshot "build/ptos/paramac-desktop-$PTOS_TARGET.ppm"
 
+      - name: Check out native TeraDesk
+        uses: actions/checkout@v6
+        with:
+          repository: kelihlodversson/teradesk
+          ref: c60cc877371b3aee0b9b40b65da6833a5c05d0dc
+          path: build/teradesk
+
+      - name: Open a Macintosh document from native TeraDesk in QEMU
+        run: |
+          export PATH="$PTOS_SDK_ROOT/bin:$PATH"
+          make -C build/teradesk -j4 ptos PTOS_ARCH="$PTOS_TARGET" PTOS="$GITHUB_WORKSPACE/build/ptos-kernel"
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+            --integration --teradesk "build/teradesk/build/ptos-$PTOS_TARGET" \
+            --screenshot "build/ptos/paramac-teradesk-$PTOS_TARGET.ppm"
+
       - name: Upload the QEMU screenshot
         uses: actions/upload-artifact@v7
         with:
@@ -182,3 +197,4 @@ jobs:
             build/ptos/paramac-${{ matrix.target }}.ppm
             build/ptos/paramac-menus-${{ matrix.target }}.ppm
             build/ptos/paramac-desktop-${{ matrix.target }}.ppm
+            build/ptos/paramac-teradesk-${{ matrix.target }}.ppm
