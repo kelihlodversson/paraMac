@@ -68,6 +68,7 @@
 
 #include <base/builtinlibs.h>
 #include <base/cpu.h>
+#include <base/ptos_native_68k.h>
 #include <PowerCore.h>
 
 #include <util/macstrings.h>
@@ -363,6 +364,9 @@ static void launchchain(ConstStringPtr fName, INTEGER vRefNum, Boolean resetmemo
         LM(CurJTOffset) = jumpoff;
         memcpy(LM(CurrentA5) + jumpoff, lp, jumplen); /* copy in the
 							 jump table */
+#if PARAMAC_NATIVE_68K
+        publishNative68KCode(US_TO_SYN68K(LM(CurrentA5) + jumpoff), jumplen);
+#endif
     }
     EM_A7 = ptr_to_longint(LM(CurStackBase)) - 4096;
     EM_A5 = ptr_to_longint(LM(CurrentA5));

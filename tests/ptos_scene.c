@@ -222,7 +222,7 @@ static int integration(short gem_id)
 int main(void)
 {
     char *args[] = {"C:\\PARAMAC.PRG", "--logtraps", "--logtraps-filter=SysBeep",
-                    "C:\\WINDOWS.BIN", NULL};
+                    "C:\\WINDOWS.BIN", NULL, NULL};
     char *desktop_args[] = {"C:\\DESKTOP.PRG", NULL};
     char *classic_desktop_args[] = {"C:\\PARA.TOS", "C:\\DESKTOP.PRG", NULL};
     char *env[] = {NULL};
@@ -289,6 +289,13 @@ int main(void)
         appl_exit();
         return result;
     }
+#if defined(__m68k__)
+    if(input < 0 && menus < 0)
+    {
+        args[4] = args[3];
+        args[3] = "--native-68k";
+    }
+#endif
     REQUIRE((child = Pexecve(100, args[0], args, input >= 0 ? input_env : env)) > 0);
     for(attempt = 0; attempt < 400; ++attempt)
     {

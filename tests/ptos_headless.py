@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -57,9 +58,24 @@ def run(target, prefix, kernel, executor, work):
     subprocess.run([prefix / "bin" / f"{driver}-gcc", "--ptos-elf-entry", launcher,
                     "-o", stage / "EMUCON.TOS"], check=True)
     shutil.copyfile(executor, stage / "PARAMAC.ELF")
-    write_application(stage / "SMOKE.BIN")
     if target == "m68k":
+        code = struct.pack(">22H",
+                           0, 1,               # CODE 1 header
+                           0x3838, 0x0174,     # move.w KeyMap.w,d4
+                           0x31FC, 37, 0x0174, # move.w #37,KeyMap.w
+                           0x3F38, 0x0174,     # move.w KeyMap.w,-(sp)
+                           0x31C4, 0x0174,     # move.w d4,KeyMap.w
+                           0x303C, 0xA9C8,     # move.w #SysBeep,d0
+                           0xA746,             # GetToolTrapAddress
+                           0x7C00, 0x4E90,     # moveq #0,d6; jsr (a0)
+                           0x6608,             # bne.s fail (SysBeep preserves CCR)
+                           0x307C, 1,          # movea.w #1,a0
+                           0xA03B, 0xA9F4,     # Delay; ExitToShell
+                           0x4AFC)             # fail: illegal
+        write_application(stage / "SMOKE.BIN", code1=code)
         write_ppc_application(stage / "PPC.BIN")
+    else:
+        write_application(stage / "SMOKE.BIN")
     write_application(stage / "DAMAGED.BIN", include_code=False)
     (stage / "DOCUMENT.TXT").write_text("This is not a Macintosh application.\n")
     subprocess.run(["sh", kernel / "tools" / "mkhdisk.sh", disk, "33554432", *sorted(stage.iterdir())], check=True)
@@ -79,13 +95,17 @@ def run(target, prefix, kernel, executor, work):
                 match = re.search(r"ParaMac smoke: rejected exits ((?:-?\d+ ){3}-?\d+)\r?\n", failures)
                 if match:
                     if (failures.startswith("0\n") and match.group(1) == "1 1 1 1"
+                            and "Macintosh RAM mapped at address zero" in positive
                             and re.search(r"SysBeep\([\s\S]*Delay\([\s\S]*ExitToShell\(", positive)
                             and (target != "m68k"
-                                 or re.search(r"PPC BEGIN[\s\S]*SysBeep\(73\)[\s\S]*PPC exit 0\b", failures))
+                                 or ("native 68k A-line reached pTOS" in positive
+                                     and "SysBeep(37)" in positive
+                                     and re.search(r"PPC BEGIN[\s\S]*SysBeep\(73\)[\s\S]*PPC exit 0\b", failures)))
                             and failures.count("cannot open") >= 3 and "launch failure" in failures
                             and "cannot open 'MISSING.TXT' as a Macintosh document" in failures):
                         print(f"{target}: ParaMac verified Toolbox traps and launch exit statuses")
                         if target == "m68k":
+                            print(f"{target}: ParaMac verified native KeyMap access and a Toolbox function pointer")
                             print(f"{target}: ParaMac verified PowerPC CFM and a Toolbox import")
                         return
                     break

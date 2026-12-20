@@ -217,13 +217,16 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
             if interactive:
                 verify_window_focus(target, qmp, wait)
                 verify_tracking_capture(target, qmp, wait, colours)
-            wait(lambda output: "ParaMac scene: GEM ready" in output, seconds=45)
+            wait(lambda output: "ParaMac scene: GEM ready" in output,
+                 seconds=100 if target == "m68k" else 45)
             if interactive:
                 verify_input(target, qmp, log, wait, colours, screenshot, capture)
                 return
             if menus:
                 verify_menus(target, qmp, log, wait, colours, screenshot, capture)
                 return
+            if target == "m68k":
+                wait(lambda output: "native 68k A-line reached pTOS" in output)
             scene(11, green_overlap=True)
             scene(12, overlap=True, original=True)
             scene(17, original=True, exact={all_three: magenta})
@@ -701,7 +704,7 @@ if __name__ == "__main__":
         raise TimeoutError("Timed out waiting for the QEMU monitor")
 
     signal.signal(signal.SIGALRM, timeout)
-    signal.alarm(120)
+    signal.alarm(180 if args.target == "m68k" else 120)
     with tempfile.TemporaryDirectory(prefix="paramac-rootless-") as directory:
         run(args.target, args.kernel.resolve(), args.executor.resolve(), Path(directory),
             args.screenshot, args.input, desktop, menus=args.menus, integration=args.integration)

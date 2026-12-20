@@ -1,5 +1,3 @@
-set(PTOS_NATIVE_INCLUDE_DIR "" CACHE PATH "Directory containing the pTOS CUIS/CDIS headers")
-
 add_library(front-end-ptos clipboard.cpp native.cpp ptos.cpp surfaces.cpp)
 target_include_directories(front-end-ptos PUBLIC .)
 target_link_libraries(front-end-ptos PUBLIC romlib)

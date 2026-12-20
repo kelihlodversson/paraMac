@@ -1,10 +1,9 @@
 # ParaMac on MMU pTOS/m68k
 
 The m68k host build produces a native pTOS ELF for the headless and
-CUIS/CDIS frontends. It runs 68k Macintosh code through syn68k and PowerPC
-code through PowerCore. Both cores share the existing translated
-Macintosh address space, including its low-memory globals and Toolbox
-callbacks.
+CUIS/CDIS frontends. It supports syn68k and direct CPU execution for 32-bit Macintosh 68k
+applications. PowerPC code runs through PowerCore. Both guest CPUs
+and the Toolbox share the same Macintosh RAM and low-memory globals.
 
 Use the [host generators](ptos-m1.md#build-host-generators) and install
 `ptos-sdk-m68k` and `ptos-cxx-m68k` from the
@@ -28,37 +27,38 @@ big-endian memory access and calls `SysBeep` through a CFM import. The
 desktop tests exercise independent Mac and GEM windows, the legacy
 framebuffer, input, menus, and the native TeraDesk document association.
 
+## Macintosh memory on pTOS
+
+On m68k, ARM and x32, ParaMac links above the guest RAM range and tries
+to place Macintosh RAM at virtual address zero using a private anonymous
+`Mmap` with `MAP_FIXED_NOREPLACE`. The process owns the backing, including
+the page containing Macintosh globals such as `KeyMap` at `0x174`.
+`LM()`, syn68k and PowerCore use the same bytes. An older kernel or a
+guest size that does not fit the low window uses the translated layout.
+The kernel still requires a nonzero buffer address for file I/O.
+[pTOS #1232](https://github.com/kelihlodversson/ptOS/issues/1232)
+
 ## Direct 68k guest execution
 
-Direct execution of Macintosh instructions remains part of
-[M9](https://github.com/kelihlodversson/pt-executor/issues/9). On MMU m68k,
-pTOS `Mmap` with `MAP_FIXED_NOREPLACE` can reserve private pages in
-`0x6000`–`0xffff`, below the ordinary allocation floor of `0x10000`.
-OrthoTOS uses the page starting at `0x6000` for the PRG basepage at
-`0x6f00` and starts TEXT at `0x7000`. Addresses below `0x6000` are
-supervisor-only. [pTOS mapping ABI](https://github.com/kelihlodversson/pTOS/blob/dfe163ab26ea084eaf327545ebc10ff1e7d53280/doc/mmap.txt#L68-L81),
-[OrthoTOS PRG layout](https://github.com/SapionAps/ParaTos/blob/953e9dd2a037a0c3639d16d6fe2c2f9deda5b79d/README.md#L121-L127).
+Run a 32-bit clean Macintosh application directly on an MMU m68k host
+with `PARAMAC.ELF --native-68k APP.BIN`. This mode requires the identity
+mapping. Use it with applications you trust because the Macintosh code
+runs in ParaMac's own pTOS process. The default 68k backend is syn68k.
 
-ParaTOS on x32 and ARM keeps addresses below `0x10000` in a private
-buffer and identity-maps ordinary guest RAM from `0x10000`. OrthoTOS on
-m68k runs ordinary PRG code on the CPU and switches to Musashi on
-`Super()` and `Supexec()`. Musashi resolves selected supervisor-only
-addresses in guest-local storage and shares the application mappings
-across the switch. [ParaTOS memory](https://github.com/SapionAps/ParaTos/blob/953e9dd2a037a0c3639d16d6fe2c2f9deda5b79d/host/ptos/memory.c),
-[OrthoTOS CPU bridge](https://github.com/SapionAps/ParaTos/blob/953e9dd2a037a0c3639d16d6fe2c2f9deda5b79d/host/orthotos/virtual_cpu.c).
+The native entry restores the Macintosh D and A registers, user stack
+and condition codes. pTOS redirects A-line exceptions through
+`Psetunimpl`. ParaMac passes the captured state to the existing
+Toolbox dispatcher, then resumes at the guest continuation. Executable
+A-line stubs let guest code call returned Toolbox function pointers
+and return to the host. syn68k still executes guest glue stored in the
+host image. Loaded CODE resources and the A5 jump table
+use the m68k mixed code/data page protection because the classic Mac
+layout places writable data beside instructions. Virtual timer events
+are dispatched when execution returns to the host at a Toolbox or
+callback boundary. Use syn68k for code that relies on privileged
+instructions or other emulated CPU behavior. [pTOS trap ABI](https://github.com/kelihlodversson/ptOS/blob/c979882f4a6d9cbac67116b2fe26170a9960d5ba/doc/psetunimpl.txt)
 
-ParaMac can use identity mappings from `0x6000` where its guest layout
-needs them. A first native execution path can enter an explicitly selected
-guest routine in executable memory, share its RAM and stack with syn68k,
-and use process-local `Psetunimpl` A-line dispatch for Toolbox calls. The
-transition must preserve the guest registers, condition codes, stack and
-continuation, including across Toolbox callbacks. [pTOS trap ABI](https://github.com/kelihlodversson/pTOS/blob/beb1cdc614ff7d2f452081badde91008623a8867/doc/psetunimpl.txt).
-
-Classic Macintosh code can read or write globals such as `KeyMap` at
-`0x174` with ordinary instructions. On the current kernel those accesses
-need a translated path. [pTOS #1232](https://github.com/kelihlodversson/pTOS/issues/1232)
-tracks moving the kernel's low mappings and allowing explicit private
-mappings at address zero. With that ABI, ParaMac can map its Macintosh
-globals at their original addresses and let the CPU access them directly.
-The Toolbox bridge and both guest CPU cores must see the same guest
-backing. The current host build uses syn68k for all 68k guest code.
+The QEMU headless fixture on m68k reads and writes `KeyMap` with
+absolute-short instructions and invokes `SysBeep` through the address
+returned by `GetToolTrapAddress`. It also exercises `Delay`,
+`ExitToShell` and the separate PowerPC CFM launch.

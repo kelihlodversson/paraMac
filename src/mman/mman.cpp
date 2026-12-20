@@ -25,6 +25,13 @@
 #include <rsys/gestalt.h>
 #include <vdriver/vdriver.h>   /* for WeOwnScrapX */
 #include <algorithm>
+#include <limits>
+
+#if PARAMAC_PTOS
+#include <mint/mintbind.h>
+#include <mint/osbind.h>
+#include <mman.h>
+#endif
 
 #if defined(__linux__)
 extern char _etext, __data_start, _end; /* boundaries of data+bss sections, supplied by the linker */
@@ -474,18 +481,35 @@ void InitMemory(void *thingOnStack)
         * since that's the page size we pretend to have.
         */
 
-    size_t total_allocated_memory =
-        ((ROMlib_syszone_size + ROMlib_applzone_size + ROMlib_stack_size)
-            + 8191) & ~8191;
-        ;
+    const uint64_t rounded =
+        (static_cast<uint64_t>(ROMlib_syszone_size) + ROMlib_applzone_size + ROMlib_stack_size
+            + 8191) & ~uint64_t{8191};
+    if(rounded > std::numeric_limits<size_t>::max())
+    {
+        print_mem_full_message();
+        exit(-1);
+    }
+    const auto total_allocated_memory = static_cast<size_t>(rounded);
     
     /* Note the memory in gestalt, rounded up to the next 8K page multiple. */
     gestalt_set_memory_size(total_allocated_memory);
 
     /* Allocate memory for LM(SysZone), LM(ApplZone), and stack, contiguously. */
-    Ptr memory = (Ptr)malloc(total_allocated_memory);
+    bool identityMapped = false;
+#if PARAMAC_PTOS && !defined(TWENTYFOUR_BIT_ADDRESSING)
+    if(total_allocated_memory <= 0x08000000)
+    {
+        // GEMDOS returns a negative error or the exact requested address.
+        // Zero is the successful mapping, not a null allocation result.
+        identityMapped = trap_1_wllllll(GEMDOS_MMAP, 0, total_allocated_memory,
+                                       PROT_READ | PROT_WRITE,
+                                       MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANONYMOUS,
+                                       -1, 0) == 0;
+    }
+#endif
+    Ptr memory = identityMapped ? nullptr : (Ptr)malloc(total_allocated_memory);
 
-    if(!memory)
+    if(!identityMapped && !memory)
     {
         print_mem_full_message();
         exit(-1);
@@ -493,14 +517,18 @@ void InitMemory(void *thingOnStack)
 
     SetupMemoryMapping(memory, total_allocated_memory, thingOnStack);
 
-    memset(memory, ~0, lastlowglobal.address);
+    const auto base = reinterpret_cast<uintptr_t>(memory);
+    // Syn68k initializes the exception vectors starting at zero immediately
+    // after this. Keep the hardware zero address out of the libc call.
+    const size_t start = identityMapped ? 1 : 0;
+    memset(reinterpret_cast<void*>(base + start), ~0, lastlowglobal.address - start);
     LM(CurStackBase) = LM(BufPtr) = LM(MemTop)
-        = memory + total_allocated_memory;
-    LM(SysZone) = (THz)(memory + lastlowglobal.address);
+        = reinterpret_cast<Ptr>(base + total_allocated_memory);
+    LM(SysZone) = reinterpret_cast<THz>(base + lastlowglobal.address);
 
     ROMlib_syszone = (uintptr_t)LM(SysZone);
     ROMlib_memtop = (uintptr_t)LM(MemTop);
-    InitZone(0, 32, memory + ROMlib_syszone_size, LM(SysZone));
+    InitZone(0, 32, reinterpret_cast<Ptr>(base + ROMlib_syszone_size), LM(SysZone));
 
     ROMlib_InitZones();
 }

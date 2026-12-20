@@ -53,6 +53,7 @@
 #include <rsys/appearance.h>
 #include <hfs/hfs_plus.h>
 #include <base/cpu.h>
+#include <base/ptos_native_68k.h>
 #include <base/debugger.h>
 #include <base/fault_handler.h>
 #include <base/profiling.h>
@@ -229,6 +230,9 @@ static std::vector<std::string> parseCommandLine(int& argc, char **argv)
     options.flag("headless", flag_headless, "disable all graphics output");
 #endif
     options.flag("direct", flag_direct, "require a Macintosh application and exit when it quits");
+#if PARAMAC_NATIVE_68K
+    options.flag("native-68k", native68KRequested, "execute 32-bit Macintosh 68k code on the CPU");
+#endif
     options.value<fs::path>("record", "record events to file",
         [&](fs::path value) {
             flag_record = std::move(value);
@@ -472,6 +476,17 @@ int main(int argc, char **argv)
 
             char thingOnStack; /* used to determine an approximation of the stack base address */
             InitMemory(&thingOnStack);
+#if PARAMAC_PTOS && !defined(TWENTYFOUR_BIT_ADDRESSING)
+            if(logtraps && ROMlib_offset == 0)
+                fprintf(stderr, "ParaMac: Macintosh RAM mapped at address zero\n");
+#endif
+#if PARAMAC_NATIVE_68K
+            if(native68KRequested && !initNative68K(logtraps))
+            {
+                exitStatus = EXIT_FAILURE;
+                return;
+            }
+#endif
 
             initialize_68k_emulator(nullptr,
                                     use_native_code_p,
