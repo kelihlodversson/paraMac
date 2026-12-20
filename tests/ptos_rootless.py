@@ -346,6 +346,8 @@ def verify_teradesk(qmp, log, wait, colours, screenshot, capture):
     button_edge(qmp, True)
     time.sleep(0.10)
     button_edge(qmp, False)
+    # The guest reports resume once the clicked window can receive keys.
+    wait(lambda output: re.search(r"SysBeep\(\s*24\s*\)", output))
     send_key(qmp, "x")
     wait(lambda _: colours(red, blue).get(red) != (255, 0, 0)
          and colours(red, blue).get(blue) != (0, 0, 255))
