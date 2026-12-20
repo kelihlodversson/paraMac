@@ -57,7 +57,7 @@ def run(target, prefix, kernel, executor, work):
     launcher = Path(__file__).with_name("ptos_launcher.c")
     subprocess.run([prefix / "bin" / f"{driver}-gcc", "--ptos-elf-entry", launcher,
                     "-o", stage / "EMUCON.TOS"], check=True)
-    shutil.copyfile(executor, stage / "PARAMAC.ELF")
+    shutil.copyfile(executor, stage / "paramac-headless.ttp")
     if target == "m68k":
         code = struct.pack(">22H",
                            0, 1,               # CODE 1 header
@@ -72,12 +72,12 @@ def run(target, prefix, kernel, executor, work):
                            0x307C, 1,          # movea.w #1,a0
                            0xA03B, 0xA9F4,     # Delay; ExitToShell
                            0x4AFC)             # fail: illegal
-        write_application(stage / "SMOKE.BIN", code1=code)
-        write_ppc_application(stage / "PPC.BIN")
+        write_application(stage / "toolbox-smoke.bin", code1=code)
+        write_ppc_application(stage / "ppc.bin")
     else:
-        write_application(stage / "SMOKE.BIN")
-    write_application(stage / "DAMAGED.BIN", include_code=False)
-    (stage / "DOCUMENT.TXT").write_text("This is not a Macintosh application.\n")
+        write_application(stage / "toolbox-smoke.bin")
+    write_application(stage / "damaged.bin", include_code=False)
+    (stage / "document.txt").write_text("This is not a Macintosh application.\n")
     subprocess.run(["sh", kernel / "tools" / "mkhdisk.sh", disk, "33554432", *sorted(stage.iterdir())], check=True)
 
     output = ""
@@ -102,7 +102,7 @@ def run(target, prefix, kernel, executor, work):
                                      and "SysBeep(37)" in positive
                                      and re.search(r"PPC BEGIN[\s\S]*SysBeep\(73\)[\s\S]*PPC exit 0\b", failures)))
                             and failures.count("cannot open") >= 3 and "launch failure" in failures
-                            and "cannot open 'MISSING.TXT' as a Macintosh document" in failures):
+                            and "cannot open 'missing.txt' as a Macintosh document" in failures):
                         print(f"{target}: ParaMac verified Toolbox traps and launch exit statuses")
                         if target == "m68k":
                             print(f"{target}: ParaMac verified native KeyMap access and a Toolbox function pointer")

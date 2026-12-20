@@ -99,14 +99,14 @@ static int integration(short gem_id)
     static const char expected[] = "M\x82\r\n\xb3";
     static const char external[] = "G\x99\r\n\x85";
     static const char tail_args[] =
-        "--logtraps --logtraps-filter=SysBeep,AE*,FSp*,*Scrap C:\\WINDOWS.BIN \"C:\\Sketch 1.MPT\"";
+        "--logtraps --logtraps-filter=SysBeep,AE*,FSp*,*Scrap C:\\windows.bin \"C:\\sketch 1.mpt\"";
     char tail[sizeof(tail_args) + 1] = {sizeof(tail_args) - 1};
     short mac_id = -1, type = 0, id, message[8];
     char label[9];
     unsigned attempt;
     char data[1024], resource[1024], after[1024];
-    const char *document_path = "C:\\Sketch 1.MPT";
-    const char *resource_path = "C:\\._Sketch 1.MPT";
+    const char *document_path = "C:\\sketch 1.mpt";
+    const char *resource_path = "C:\\._sketch 1.mpt";
     const long data_length = read_document(document_path, data);
     const long resource_length = read_document(resource_path, resource);
     REQUIRE(data_length == 9 && resource_length > 0 && resource_length < (long)sizeof(resource));
@@ -114,7 +114,7 @@ static int integration(short gem_id)
     REQUIRE(scrp_write("V:\\ram"));
     REQUIRE(shel_write(SWM_NEWMSG, NM_APTERM, 0, NULL, NULL));
     memcpy(tail + 1, tail_args, sizeof(tail_args));
-    const short pid = shel_write(SWM_LAUNCH, 0, CL_PARSE, "C:\\PARAMAC.PRG", tail);
+    const short pid = shel_write(SWM_LAUNCH, 0, CL_PARSE, "C:\\paramac.app", tail);
     REQUIRE(pid > 0);
 
     for(attempt = 0; attempt < 400 && mac_id < 0; ++attempt)
@@ -221,8 +221,8 @@ static int integration(short gem_id)
 
 int main(void)
 {
-    char *args[] = {"C:\\PARAMAC.PRG", "--logtraps", "--logtraps-filter=SysBeep",
-                    "C:\\WINDOWS.BIN", NULL, NULL};
+    char *args[] = {"C:\\paramac.app", "--logtraps", "--logtraps-filter=SysBeep",
+                    "C:\\windows.bin", NULL, NULL};
     char *desktop_args[] = {"C:\\DESKTOP.PRG", NULL};
     char *classic_desktop_args[] = {"C:\\PARA.TOS", "C:\\DESKTOP.PRG", NULL};
     char *env[] = {NULL};
@@ -232,14 +232,14 @@ int main(void)
     short window, message[8];
     int attempt;
 
-    input = Fopen("C:\\INPUT.TST", 0);
+    input = Fopen("C:\\input.tst", 0);
     if(input >= 0)
     {
         REQUIRE(Fclose(input) == 0);
         REQUIRE(verify_nonactivating_show() == 0);
         REQUIRE(verify_tracking_capture() == 0);
     }
-    menus = Fopen("C:\\MENU.TST", 0);
+    menus = Fopen("C:\\menu.tst", 0);
     if(menus >= 0)
     {
         REQUIRE(Fclose(menus) == 0);
@@ -248,7 +248,7 @@ int main(void)
     const short gem_id = appl_init();
     REQUIRE(gem_id > 0);
     REQUIRE(mt_graf_surface_handle(&aes_global) > 0);
-    const long integration_test = Fopen("C:\\DESKTOP.TST", 0);
+    const long integration_test = Fopen("C:\\desktop.tst", 0);
     if(integration_test >= 0)
         REQUIRE(Fclose(integration_test) == 0);
     char **launcher = desktop_args;

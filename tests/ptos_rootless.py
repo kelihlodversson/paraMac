@@ -51,8 +51,8 @@ applications=
 {
     app=
     {
-        path=C:\PARAMAC.PRG
-        cmdl=--logtraps@--logtraps-filter=SysBeep,AE*,FSp*@C:\WINDOWS.BIN@%f
+        path=C:\paramac.app
+        cmdl=--logtraps@--logtraps-filter=SysBeep,AE*,FSp*@C:\windows.bin@%f
         atype=
         {
             appt=0
@@ -62,7 +62,7 @@ applications=
         {
             dtype=
             {
-                mask=*.MPT
+                mask=*.mpt
             }
         }
     }
@@ -84,8 +84,8 @@ windows=
         dir=
         {
             indx=0
-            path=C:\MACDOCS
-            mask=*.MPT
+            path=C:\macdocs
+            mask=*.mpt
         }
     }
 }
@@ -104,7 +104,7 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
     command = runpy.run_path(str(kernel / "tools/test-cdis-scene.py"))["command"]
     shutil.copytree(kernel / "obj/ldso/runtime/GEMSYS", stage / "GEMSYS")
     shutil.copyfile(kernel / "obj/paramac-scene.tos", stage / "EMUCON.TOS")
-    shutil.copyfile(executor, stage / "PARAMAC.PRG")
+    shutil.copyfile(executor, stage / "paramac.app")
     if desktop:
         paratos, teradesk = desktop
         if paratos:
@@ -122,20 +122,20 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
         for name in ("DESKTOP.RSC", "ICONS.RSC", "CICONS.RSC"):
             shutil.copyfile(teradesk / name.lower(), stage / name)
     if integration:
-        write_input_application(stage / "WINDOWS.BIN", desktop=True)
+        write_input_application(stage / "windows.bin", desktop=True)
         if desktop:
-            documents = stage / "MACDOCS"
+            documents = stage / "macdocs"
             documents.mkdir()
             configure_teradesk(stage)
         else:
             documents = stage
-        write_document(documents, "SKETCH.MPT" if desktop else "Sketch 1.MPT")
-        (stage / "DESKTOP.TST").touch()
+        write_document(documents, "sketch.mpt" if desktop else "sketch 1.mpt")
+        (stage / "desktop.tst").touch()
     elif interactive or menus:
-        write_input_application(stage / "WINDOWS.BIN", menus=menus)
-        (stage / ("MENU.TST" if menus else "INPUT.TST")).touch()
+        write_input_application(stage / "windows.bin", menus=menus)
+        (stage / ("menu.tst" if menus else "input.tst")).touch()
     else:
-        write_window_application(stage / "WINDOWS.BIN")
+        write_window_application(stage / "windows.bin")
     subprocess.run(["sh", kernel / "tools/mkhdisk.sh", disk, "33554432", *sorted(stage.iterdir())],
                    check=True)
 

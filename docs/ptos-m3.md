@@ -17,7 +17,7 @@ cmake --build build/ptos-arm --target executor-ptos executor-headless
 ```
 
 For x32, select `cmake/ptos-x32.cmake` and `/opt/ptos/x86_64`. Put
-`paramac.elf` on a ptOS drive and pass a Macintosh application path
+`paramac.app` on a ptOS drive and pass a Macintosh application path
 in a desktop session with CDIS scanout enabled. The native executable
 also accepts `--headless`. A build with only `headless` remains the default.
 

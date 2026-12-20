@@ -57,8 +57,9 @@ from the table. The prefix can be omitted when both target drivers are on
 `PATH`. CMake verifies the ptOS ABI and links its C++20 probe using exceptions,
 threads, TLS, a monotonic clock, filesystem operations, and signal and timer
 calls. It searches the compiler's sysroot and any target dependency prefixes
-supplied via `CMAKE_FIND_ROOT_PATH`. The output is `paramac.elf` in the selected
-build directory.
+supplied via `CMAKE_FIND_ROOT_PATH`. The headless build produces
+`paramac-headless.ttp` in the selected build directory. The pTOS desktop
+frontend produces `paramac.app`. Both use the native ELF format.
 
 ### Runtime dependencies
 
@@ -86,13 +87,14 @@ waits for one tick with `Delay(1)`, and calls `ExitToShell()`. It requires no Ap
 compiler.
 
 ```sh
-python3 tests/headless_smoke.py --write-fixture SMOKE.BIN
+python3 tests/headless_smoke.py --write-fixture toolbox-smoke.bin
 ```
 
 ParaMac stores its configuration and bundled System resources under
-`HOME/PARAMAC`. With `HOME` unset, it uses `PARAMAC` on the current drive.
+`$HOME/paramac`. With `HOME` unset, it uses `paramac` on the current drive.
+Existing `PARAMAC` directories still work when `paramac` is absent.
 From EmuCON, launch with
-`PARAMAC.ELF --headless --logtraps --logtraps-filter SysBeep,Delay,ExitToShell SMOKE.BIN`.
+`paramac-headless.ttp --headless --logtraps --logtraps-filter SysBeep,Delay,ExitToShell toolbox-smoke.bin`.
 
 The [QEMU test runner](../tests/ptos_headless.py) builds a writable FAT disk
 with the native ELF, a test launcher and the fixture. The launcher checks
@@ -129,7 +131,7 @@ cmake -S . -B "build/ptos-$target" -G Ninja \
   -DPARAMAC_HOST_TOOLS_DIR="$PWD/build/host-tools/install/bin"
 cmake --build "build/ptos-$target" --target executor-headless
 python3 tests/ptos_headless.py "$target" "$sdk_prefix" /path/to/ptos-kernel \
-  "build/ptos-$target/paramac.elf"
+  "build/ptos-$target/paramac-headless.ttp"
 ```
 
 ## Licenses

@@ -159,25 +159,25 @@ jobs:
       - name: Run the headless Macintosh fixture in QEMU
         run: |
           python3 tests/ptos_headless.py "$PTOS_TARGET" "$PTOS_SDK_ROOT" \
-            build/ptos-kernel build/ptos/executor-headless.elf
+            build/ptos-kernel build/ptos/paramac-headless.ttp
 
       - name: Verify the Macintosh and GEM windows in QEMU
         run: |
-          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.app \
             --screenshot "build/ptos/paramac-$PTOS_TARGET.ppm"
 
       - name: Drive CUIS input and Toolbox tracking in QEMU
         run: |
-          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf --input
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.app --input
 
       - name: Switch and track the Macintosh and GEM menus in QEMU
         run: |
-          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.app \
             --menus --screenshot "build/ptos/paramac-menus-$PTOS_TARGET.ppm"
 
       - name: Verify native desktop integration in QEMU
         run: |
-          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.app \
             --integration --screenshot "build/ptos/paramac-desktop-$PTOS_TARGET.ppm"
 
       - name: Check out native TeraDesk
@@ -191,7 +191,7 @@ jobs:
         run: |
           export PATH="$PTOS_SDK_ROOT/bin:$PATH"
           make -C build/teradesk -j4 ptos PTOS_ARCH="$PTOS_TARGET" PTOS="$GITHUB_WORKSPACE/build/ptos-kernel"
-          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.app \
             --integration --teradesk "build/teradesk/build/ptos-$PTOS_TARGET" \
             --screenshot "build/ptos/paramac-teradesk-$PTOS_TARGET.ppm"
 

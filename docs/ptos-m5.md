@@ -43,7 +43,7 @@ pinned kernel revision uses the legacy AES signatures, so include
 `desktop.prg`, `desktop.rsc`, `icons.rsc` and `cicons.rsc`.
 
 ```sh
-python3 tests/ptos_rootless.py arm build/ptos-kernel build/ptos/paramac.elf \
+python3 tests/ptos_rootless.py arm build/ptos-kernel build/ptos/paramac.app \
     --input --paratos /path/to/para.tos --teradesk /path/to/teradesk \
     --screenshot /path/to/paramac-arm.ppm
 ```

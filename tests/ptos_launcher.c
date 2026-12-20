@@ -3,7 +3,7 @@
 
 static long launch(char *application, char *document, int native)
 {
-    char *args[] = {"C:\\PARAMAC.ELF", "--headless", "--logtraps",
+    char *args[] = {"C:\\paramac-headless.ttp", "--headless", "--logtraps",
                     "--logtraps-filter=SysBeep,Delay,ExitToShell", application, document, NULL, NULL};
     char *env[] = {NULL};
     if(native) {
@@ -17,7 +17,7 @@ static long launch(char *application, char *document, int native)
 int main(void)
 {
     puts("ParaMac smoke: BEGIN");
-    long smoke = launch("C:\\SMOKE.BIN", NULL,
+    long smoke = launch("C:\\toolbox-smoke.bin", NULL,
 #if defined(__m68k__)
                         1
 #else
@@ -30,16 +30,16 @@ int main(void)
 
 #if defined(__m68k__)
     puts("ParaMac smoke: PPC BEGIN");
-    long ppc = launch("C:\\PPC.BIN", NULL, 0);
+    long ppc = launch("C:\\ppc.bin", NULL, 0);
     printf("ParaMac smoke: PPC exit %ld\n", ppc);
     if(ppc != 0)
         return 1;
 #endif
 
-    long missing = launch("MISSING.BIN", NULL, 0);
-    long document = launch("DOCUMENT.TXT", NULL, 0);
-    long damaged = launch("DAMAGED.BIN", NULL, 0);
-    long missing_document = launch("SMOKE.BIN", "MISSING.TXT", 0);
+    long missing = launch("missing.bin", NULL, 0);
+    long document = launch("document.txt", NULL, 0);
+    long damaged = launch("damaged.bin", NULL, 0);
+    long missing_document = launch("toolbox-smoke.bin", "missing.txt", 0);
     printf("ParaMac smoke: rejected exits %ld %ld %ld %ld\n",
            missing, document, damaged, missing_document);
     return missing != 1 || document != 1 || damaged != 1 || missing_document != 1;

@@ -413,7 +413,14 @@ void Executor::InitPaths()
             return expandPath(defval);
     };
 
-    const std::string appDirectory = PARAMAC_PTOS ? "~/PARAMAC/" : "~/.executor/";
+#if PARAMAC_PTOS
+    std::string appDirectory = "~/paramac/";
+    std::error_code error;
+    if(!fs::exists(expandPath(appDirectory), error) && fs::is_directory(expandPath("~/PARAMAC/"), error))
+        appDirectory = "~/PARAMAC/";
+#else
+    const std::string appDirectory = "~/.executor/";
+#endif
     ROMlib_ConfigurationFolder = initpath("Configuration", appDirectory + "Configuration");
     ROMlib_SystemFolder = initpath("SystemFolder", appDirectory + "System Folder");
     ROMlib_DirectoryMap = initpath("ExecutorDirectoryMap", appDirectory + "cnidmap1");

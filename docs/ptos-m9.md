@@ -1,7 +1,7 @@
 # ParaMac on MMU pTOS/m68k
 
-The m68k host build produces a native pTOS ELF for the headless and
-CUIS/CDIS frontends. It supports syn68k and direct CPU execution for 32-bit Macintosh 68k
+The m68k host build produces `paramac-headless.ttp` for the terminal and
+`paramac.app` for the CUIS/CDIS desktop. It supports syn68k and direct CPU execution for 32-bit Macintosh 68k
 applications. PowerPC code runs through PowerCore. Both guest CPUs
 and the Toolbox share the same Macintosh RAM and low-memory globals.
 
@@ -41,7 +41,8 @@ The kernel still requires a nonzero buffer address for file I/O.
 ## Direct 68k guest execution
 
 Run a 32-bit clean Macintosh application directly on an MMU m68k host
-with `PARAMAC.ELF --native-68k APP.BIN`. This mode requires the identity
+with `paramac.app --native-68k app.bin` or `paramac-headless.ttp --native-68k app.bin`.
+This mode requires the identity
 mapping. Use it with applications you trust because the Macintosh code
 runs in ParaMac's own pTOS process. The default 68k backend is syn68k.
 

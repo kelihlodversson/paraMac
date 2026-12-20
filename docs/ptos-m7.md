@@ -3,13 +3,13 @@
 ## Installation and launch
 
 Build the pTOS frontend for x32 or ARMv7 using [the SDK instructions](ptos-m1.md).
-Install the matching `paramac.elf` as `PARAMAC.PRG` so TeraDesk and libaes
-classify the native ELF executable as a graphical application. Each launch
+Install `paramac.app` so TeraDesk and libaes classify the native ELF executable
+as a graphical application. Each launch
 starts a pTOS process running one application. For example, from a pTOS
 command shell:
 
 ```text
-C:\PARAMAC.PRG C:\MAC\PAINT.BIN "C:\ART\Sketch 1.MPT"
+C:\paramac.app C:\mac\paint.bin "C:\art\sketch 1.mpt"
 ```
 
 The first path must refer to a Macintosh application or MPW tool. Following
@@ -19,19 +19,19 @@ can read the same startup files through `CountAppFiles` and `GetAppFiles`.
 Invalid application or document paths are reported on stderr with exit status
 1. Document associations start a new process for each invocation.
 
-In native TeraDesk's **Set applications** dialog, install `C:\PARAMAC.PRG`
+In native TeraDesk's **Set applications** dialog, install `C:\paramac.app`
 as a multitasking GEM application. Enable **ARGV** to pass the command as
 an argument vector.
 Use these command lines and document masks:
 
 | What to open | Command line | Example document mask |
 |---|---|---|
-| A packaged Macintosh application | `%f` | `*.BIN` for a collection reserved for MacBinary applications |
-| A document in a given Macintosh application | `C:\MAC\PAINT.BIN %f` | `*.MPT` |
+| A packaged Macintosh application | `%f` | `*.bin` for a collection reserved for MacBinary applications |
+| A document in a given Macintosh application | `C:\mac\paint.bin %f` | `*.mpt` |
 
 `%f` expands to the selected full path, including any needed quoting.
 Choose masks that match the actual packaging. To install multiple command
-lines, give each installation its own executable name, such as `MACPAINT.PRG`
+lines, give each installation its own executable name, such as `macpaint.app`
 for the document handler.
 
 Keep MacBinary and AppleSingle containers intact. For AppleDouble files, keep
@@ -88,7 +88,7 @@ waits for its desktop background to paint, and opens an associated document
 from its directory window. To run that test with a matching TeraDesk build:
 
 ```sh
-python3 tests/ptos_rootless.py arm build/ptos-kernel build/ptos/paramac.elf \
+python3 tests/ptos_rootless.py arm build/ptos-kernel build/ptos/paramac.app \
     --integration --teradesk /path/to/teradesk/build/ptos-arm \
     --screenshot build/ptos/paramac-teradesk-arm.ppm
 ```
