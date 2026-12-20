@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import time
 
-from ptos_headless import qemu_command
+from ptos_headless import TARGET_DRIVERS, qemu_command
 from ptos_input_guest import write_input_application
 from rootless_guest import write_window_application
 from headless_smoke import build_resource_fork
@@ -51,8 +51,8 @@ applications=
 {
     app=
     {
-        path=C:\PARAMAC.PRG
-        cmdl=--logtraps@--logtraps-filter=SysBeep,AE*,FSp*@C:\WINDOWS.BIN@%f
+        path=C:\paramac.app
+        cmdl=--logtraps@--logtraps-filter=SysBeep,AE*,FSp*@C:\windows.bin@%f
         atype=
         {
             appt=0
@@ -62,7 +62,7 @@ applications=
         {
             dtype=
             {
-                mask=*.MPT
+                mask=*.mpt
             }
         }
     }
@@ -84,8 +84,8 @@ windows=
         dir=
         {
             indx=0
-            path=C:\MACDOCS
-            mask=*.MPT
+            path=C:\macdocs
+            mask=*.mpt
         }
     }
 }
@@ -104,7 +104,7 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
     command = runpy.run_path(str(kernel / "tools/test-cdis-scene.py"))["command"]
     shutil.copytree(kernel / "obj/ldso/runtime/GEMSYS", stage / "GEMSYS")
     shutil.copyfile(kernel / "obj/paramac-scene.tos", stage / "EMUCON.TOS")
-    shutil.copyfile(executor, stage / "PARAMAC.PRG")
+    shutil.copyfile(executor, stage / "paramac.app")
     if desktop:
         paratos, teradesk = desktop
         if paratos:
@@ -114,27 +114,28 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
             executable = teradesk / "DESKTOP.PRG"
             with executable.open("rb") as binary:
                 header = binary.read(20)
-            machine = 62 if target == "x32" else 40
-            if header[:6] != b"\x7fELF\x01\x01" or int.from_bytes(header[18:20], "little") != machine:
+            machine = {"x32": 62, "arm": 40, "m68k": 4}[target]
+            endian, encoding = ("big", 2) if target == "m68k" else ("little", 1)
+            if header[:6] != b"\x7fELF\x01" + bytes([encoding]) or int.from_bytes(header[18:20], endian) != machine:
                 raise ValueError(f"{executable} must be the native pTOS {target} build")
         shutil.copyfile(executable, stage / "DESKTOP.PRG")
         for name in ("DESKTOP.RSC", "ICONS.RSC", "CICONS.RSC"):
             shutil.copyfile(teradesk / name.lower(), stage / name)
     if integration:
-        write_input_application(stage / "WINDOWS.BIN", desktop=True)
+        write_input_application(stage / "windows.bin", desktop=True)
         if desktop:
-            documents = stage / "MACDOCS"
+            documents = stage / "macdocs"
             documents.mkdir()
             configure_teradesk(stage)
         else:
             documents = stage
-        write_document(documents, "SKETCH.MPT" if desktop else "Sketch 1.MPT")
-        (stage / "DESKTOP.TST").touch()
+        write_document(documents, "sketch.mpt" if desktop else "sketch 1.mpt")
+        (stage / "desktop.tst").touch()
     elif interactive or menus:
-        write_input_application(stage / "WINDOWS.BIN", menus=menus)
-        (stage / ("MENU.TST" if menus else "INPUT.TST")).touch()
+        write_input_application(stage / "windows.bin", menus=menus)
+        (stage / ("menu.tst" if menus else "input.tst")).touch()
     else:
-        write_window_application(stage / "WINDOWS.BIN")
+        write_window_application(stage / "windows.bin")
     subprocess.run(["sh", kernel / "tools/mkhdisk.sh", disk, "33554432", *sorted(stage.iterdir())],
                    check=True)
 
@@ -216,13 +217,16 @@ def run(target, kernel, executor, work, screenshot=None, interactive=False, desk
             if interactive:
                 verify_window_focus(target, qmp, wait)
                 verify_tracking_capture(target, qmp, wait, colours)
-            wait(lambda output: "ParaMac scene: GEM ready" in output, seconds=45)
+            wait(lambda output: "ParaMac scene: GEM ready" in output,
+                 seconds=100 if target == "m68k" else 45)
             if interactive:
                 verify_input(target, qmp, log, wait, colours, screenshot, capture)
                 return
             if menus:
                 verify_menus(target, qmp, log, wait, colours, screenshot, capture)
                 return
+            if target == "m68k":
+                wait(lambda output: "native 68k A-line reached pTOS" in output)
             scene(11, green_overlap=True)
             scene(12, overlap=True, original=True)
             scene(17, original=True, exact={all_three: magenta})
@@ -333,7 +337,7 @@ def verify_teradesk(qmp, log, wait, colours, screenshot, capture):
         time.sleep(0.06)
         button_edge(qmp, False)
         time.sleep(0.06)
-    wait(lambda output: re.search(r"SysBeep\(\s*91\s*\)", output))
+    wait(lambda output: re.search(r"SysBeep\(\s*91\s*\)", output), seconds=35)
     red, blue = (83, 91), (388, 212)
     wait(lambda _: colours(red, blue) == {red: (255, 0, 0), blue: (0, 0, 255)})
     if screenshot:
@@ -342,6 +346,8 @@ def verify_teradesk(qmp, log, wait, colours, screenshot, capture):
     button_edge(qmp, True)
     time.sleep(0.10)
     button_edge(qmp, False)
+    # The guest reports resume once the clicked window can receive keys.
+    wait(lambda output: re.search(r"SysBeep\(\s*24\s*\)", output))
     send_key(qmp, "x")
     wait(lambda _: colours(red, blue).get(red) != (255, 0, 0)
          and colours(red, blue).get(blue) != (0, 0, 255))
@@ -504,6 +510,10 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
     assert "ParaMac scene: GEM button" not in log(), "Drag leaked button input to GEM"
     tap(370, 171)
     stage(24, 2)
+    # A short suspension can preserve the highlight. Wait for the
+    # Window Manager's active title stripe before hitting the grow area.
+    red_stripe = (417, 110)
+    wait(lambda _: colours(red_stripe)[red_stripe] == (170, 170, 170))
 
     move(438, 268)
     button(True)
@@ -535,6 +545,8 @@ def verify_input(target, qmp, log, wait, colours, screenshot, capture):
 
     tap(380, 212)
     stage(24, 3)
+    blue_stripe = (395, 143)
+    wait(lambda _: colours(blue_stripe)[blue_stripe] == (170, 170, 170))
     move(405, 146)
     button(True)
     stage(66)
@@ -605,8 +617,11 @@ def verify_menus(target, qmp, log, wait, colours, screenshot, capture):
     wait(lambda _: any(pixel == (0, 0, 0) and before_submenu[point] != pixel
                        for point, pixel in colours(*submenu).items()))
     move(162, 46)
+    # The kernel pointer can reach the submenu before MenuSelect handles the
+    # motion. Wait for the item's highlighted background before releasing.
+    submenu_background = (140, 38)
+    wait(lambda _: colours(submenu_background)[submenu_background] == (0, 0, 0))
     if screenshot:
-        colours(menu)
         shutil.copyfile(capture, screenshot)
     button_edge(qmp, False)
     stage(82)
@@ -633,6 +648,8 @@ def verify_menus(target, qmp, log, wait, colours, screenshot, capture):
     qmp("input-send-event", events=[{"type": "rel", "data": {"axis": "x", "value": 1}}])
     wait(lambda output: "ParaMac scene: GEM released display" in output)
     wait(lambda output: "ParaMac scene: menu height 26" in output)
+    # Use the position after the release motion for the next relative move.
+    wait(lambda output: "ParaMac scene: pointer 621 320" in output)
 
     tap(310, 129)
     wait(lambda _: colours(bar)[bar] == gem_bar)
@@ -667,7 +684,7 @@ def verify_menus(target, qmp, log, wait, colours, screenshot, capture):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("x32", "arm"))
+    parser.add_argument("target", choices=TARGET_DRIVERS)
     parser.add_argument("kernel", type=Path)
     parser.add_argument("executor", type=Path)
     parser.add_argument("--screenshot", type=Path, help="save the interleaved scene as a PPM image")
@@ -689,7 +706,7 @@ if __name__ == "__main__":
         raise TimeoutError("Timed out waiting for the QEMU monitor")
 
     signal.signal(signal.SIGALRM, timeout)
-    signal.alarm(120)
+    signal.alarm(180 if args.target == "m68k" else 120)
     with tempfile.TemporaryDirectory(prefix="paramac-rootless-") as directory:
         run(args.target, args.kernel.resolve(), args.executor.resolve(), Path(directory),
             args.screenshot, args.input, desktop, menus=args.menus, integration=args.integration)

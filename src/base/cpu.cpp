@@ -1,4 +1,5 @@
 #include <base/cpu.h>
+#include <base/ptos_native_68k.h>
 #include <PowerCore.h>
 #include <prefs/prefs.h>
 
@@ -22,6 +23,13 @@ PowerCore& Executor::getPowerCore()
 void Executor::execute68K(uint32_t addr)
 {
     currentCPUMode = CPUMode::m68k;
+#if PARAMAC_NATIVE_68K
+    if(native68KEnabled)
+    {
+        executeNative68K(addr);
+        return;
+    }
+#endif
     CALL_EMULATOR(addr);
 }
 void Executor::executePPC(uint32_t addr)

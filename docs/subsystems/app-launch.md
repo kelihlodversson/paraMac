@@ -87,8 +87,9 @@ The `SIZE` resource of the application is consulted to set process mode flags.
   table is overwritten with a direct `jmp` to the segment code. This means
   `ROMlib_destroy_blocks` must be called on the jump table range after patching, or
   syn68k will execute the stale `_LoadSeg` stub.
-- **Fat Binary selection**: when a Fat Binary (containing both 68K and PPC code) is
-  opened, the CFM loader checks the host architecture and prefers the PPC fragment if
-  PowerCore is available.
+- **Fat binary selection**: the launcher prefers classic 68k `CODE` resources when
+  both they and a PowerPC application fragment are present. `--ppc` selects the
+  PowerPC fragment explicitly. On pTOS/m68k, the 68k slice runs directly on the CPU
+  when the guest RAM can be identity-mapped.
 - **`try_to_get_memory`**: the CFM loader currently ignores alignment requests. If an
   application requires strictly aligned PEF sections, this may cause subtle failures.

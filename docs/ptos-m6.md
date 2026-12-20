@@ -43,6 +43,6 @@ activate the Macintosh session with its windows hidden, and verify
 restoration of the GEM bar on exit.
 
 ```sh
-python3 tests/ptos_rootless.py arm build/ptos-kernel build/ptos/paramac.elf \
+python3 tests/ptos_rootless.py arm build/ptos-kernel build/ptos/paramac.app \
     --menus --screenshot build/ptos/paramac-menus-arm.ppm
 ```

@@ -18,6 +18,7 @@
 
 #include <hfs/hfs.h>
 #include <base/cpu.h>
+#include <base/ptos_native_68k.h>
 #include <wind/wind.h>
 #include <wind/windFrontend.h>
 #include <rsys/segment.h>
@@ -328,6 +329,10 @@ void Executor::C_LoadSeg(INTEGER segno)
     }
     ROMlib_destroy_blocks(US_TO_SYN68K(saveptr), 8L * savenentries,
                           true);
+#if PARAMAC_NATIVE_68K
+    publishNative68KCode(US_TO_SYN68K(*newcode), GetHandleSize(newcode));
+    publishNative68KCode(US_TO_SYN68K(saveptr), 8L * savenentries);
+#endif
 }
 
 #define SEGNOOFP(p) (((GUEST<INTEGER> *)p)[-1])
@@ -373,6 +378,9 @@ void Executor::C_UnloadSeg(void* addr)
 					overboard on unpatch (see above) */
         ROMlib_destroy_blocks(US_TO_SYN68K(top),
                               bottom - top, false);
+#if PARAMAC_NATIVE_68K
+        publishNative68KCode(US_TO_SYN68K(top), bottom - top);
+#endif
 
         HUnlock(h);
         HPurge(h);

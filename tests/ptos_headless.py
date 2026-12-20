@@ -6,11 +6,18 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
 
-from headless_smoke import write_application
+from headless_smoke import write_application, write_ppc_application
+
+TARGET_DRIVERS = {
+    "x32": "x86_64-unknown-ptos-elfx32",
+    "arm": "arm-unknown-ptos-elf",
+    "m68k": "m68k-unknown-ptos-prgelf",
+}
 
 
 def qemu_command(target, kernel, stage, work, disk, serial, *, graphics=False):
@@ -26,8 +33,9 @@ def qemu_command(target, kernel, stage, work, disk, serial, *, graphics=False):
                 "-m", "256", "-drive", f"if=pflash,readonly=on,format=raw,file={firmware / 'OVMF_CODE_4M.fd'}",
                 "-drive", f"if=pflash,format=raw,file={vars_file}", "-drive", f"format=raw,file={disk}"]
     else:
-        qemu = ["qemu-system-arm", *qemu, "-machine", "virt,highmem=off", "-cpu", "cortex-a7",
-                "-m", "128", "-kernel", str(kernel / "virt-arm.elf"),
+        machine, cpu = ("virt,highmem=off", "cortex-a7") if target == "arm" else ("virt", "m68040")
+        qemu = [f"qemu-system-{target}", *qemu, "-machine", machine, "-cpu", cpu,
+                "-m", "128", "-kernel", str(kernel / f"virt-{target}.elf"),
                 "-global", "virtio-mmio.force-legacy=false", "-drive", f"if=none,id=disk,format=raw,file={disk}",
                 "-device", "virtio-blk-device,drive=disk"]
         if graphics:
@@ -44,15 +52,33 @@ def run(target, prefix, kernel, executor, work):
     disk = work / "disk.img"
     serial = work / "serial.log"
     qemu = qemu_command(target, kernel, stage, work, disk, serial)
-    driver = "x86_64-unknown-ptos-elfx32" if target == "x32" else "arm-unknown-ptos-elf"
+    driver = TARGET_DRIVERS[target]
 
     launcher = Path(__file__).with_name("ptos_launcher.c")
     subprocess.run([prefix / "bin" / f"{driver}-gcc", "--ptos-elf-entry", launcher,
                     "-o", stage / "EMUCON.TOS"], check=True)
-    shutil.copyfile(executor, stage / "PARAMAC.ELF")
-    write_application(stage / "SMOKE.BIN")
-    write_application(stage / "DAMAGED.BIN", include_code=False)
-    (stage / "DOCUMENT.TXT").write_text("This is not a Macintosh application.\n")
+    shutil.copyfile(executor, stage / "paramac-headless.ttp")
+    if target == "m68k":
+        code = struct.pack(">22H",
+                           0, 1,               # CODE 1 header
+                           0x3838, 0x0174,     # move.w KeyMap.w,d4
+                           0x31FC, 37, 0x0174, # move.w #37,KeyMap.w
+                           0x3F38, 0x0174,     # move.w KeyMap.w,-(sp)
+                           0x31C4, 0x0174,     # move.w d4,KeyMap.w
+                           0x303C, 0xA9C8,     # move.w #SysBeep,d0
+                           0xA746,             # GetToolTrapAddress
+                           0x7C00, 0x4E90,     # moveq #0,d6; jsr (a0)
+                           0x6608,             # bne.s fail (SysBeep preserves CCR)
+                           0x307C, 1,          # movea.w #1,a0
+                           0xA03B, 0xA9F4,     # Delay; ExitToShell
+                           0x4AFC)             # fail: illegal
+        # The 68k slice beeps 37 and the PPC slice beeps 73.
+        write_ppc_application(stage / "toolbox-smoke.bin", code1=code)
+        write_ppc_application(stage / "ppc.bin")
+    else:
+        write_application(stage / "toolbox-smoke.bin")
+    write_application(stage / "damaged.bin", include_code=False)
+    (stage / "document.txt").write_text("This is not a Macintosh application.\n")
     subprocess.run(["sh", kernel / "tools" / "mkhdisk.sh", disk, "33554432", *sorted(stage.iterdir())], check=True)
 
     output = ""
@@ -60,7 +86,8 @@ def run(target, prefix, kernel, executor, work):
         qemu, stdout=qemu_log, stderr=subprocess.STDOUT
     ) as process:
         try:
-            deadline = time.monotonic() + 120
+            # The m68k fixture also launches the PPC and compatibility cases under TCG.
+            deadline = time.monotonic() + (300 if target == "m68k" else 120)
             while time.monotonic() < deadline and process.poll() is None:
                 if serial.exists():
                     output = serial.read_text(errors="replace")
@@ -68,11 +95,25 @@ def run(target, prefix, kernel, executor, work):
                 positive, _, failures = launch.partition("ParaMac smoke: guest exit ")
                 match = re.search(r"ParaMac smoke: rejected exits ((?:-?\d+ ){3}-?\d+)\r?\n", failures)
                 if match:
+                    _, _, emulated = failures.partition("ParaMac smoke: EMULATED BEGIN")
+                    emulated, _, _ = emulated.partition("ParaMac smoke: emulated exit ")
                     if (failures.startswith("0\n") and match.group(1) == "1 1 1 1"
+                            and "Macintosh RAM mapped at address zero" in positive
                             and re.search(r"SysBeep\([\s\S]*Delay\([\s\S]*ExitToShell\(", positive)
+                            and (target != "m68k"
+                                 or ("native 68k A-line reached pTOS" in positive
+                                     and "SysBeep(37)" in positive
+                                     and re.search(r"PPC BEGIN[\s\S]*SysBeep\(73\)[\s\S]*PPC exit 0\b", failures)
+                                     and "SysBeep(37)" in emulated
+                                     and "native 68k A-line reached pTOS" not in emulated
+                                     and "ParaMac smoke: emulated exit 0\n" in failures))
                             and failures.count("cannot open") >= 3 and "launch failure" in failures
-                            and "cannot open 'MISSING.TXT' as a Macintosh document" in failures):
-                        print(f"{target}: native ParaMac verified Toolbox traps and direct launch exit statuses")
+                            and "cannot open 'missing.txt' as a Macintosh document" in failures):
+                        print(f"{target}: ParaMac verified Toolbox traps and launch exit statuses")
+                        if target == "m68k":
+                            print(f"{target}: ParaMac selected the fat app's native 68k code and verified the syn68k override")
+                            print(f"{target}: ParaMac verified native KeyMap access and a Toolbox function pointer")
+                            print(f"{target}: ParaMac verified PowerPC CFM and a Toolbox import")
                         return
                     break
                 if re.search(r"ParaMac smoke: guest exit -?[1-9]\d*\r?\n|process fault:|panic:", launch):
@@ -92,7 +133,7 @@ def run(target, prefix, kernel, executor, work):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("x32", "arm"))
+    parser.add_argument("target", choices=TARGET_DRIVERS)
     parser.add_argument("sdk", type=Path)
     parser.add_argument("kernel", type=Path, help="pTOS checkout with a built kernel")
     parser.add_argument("executor", type=Path)

@@ -8,6 +8,7 @@
 #include <Package.h>
 #include <error/error.h>
 #include <base/cpu.h>
+#include <base/ptos_native_68k.h>
 #include <MemoryMgr.h>
 #include <ResourceMgr.h>
 #include <OSUtil.h>
@@ -35,6 +36,9 @@ RAW_68K_IMPLEMENTATION(Pack1)
     // Install the PACK as the new implementation for this trap
     auto addr = ptr_to_longint(*pack1);
     ROMlib_destroy_blocks(addr, GetHandleSize(pack1), false);
+#if PARAMAC_NATIVE_68K
+    publishNative68KCode(addr, GetHandleSize(pack1));
+#endif
     NSetTrapAddress((ProcPtr)*pack1, 0xA9E8, kToolboxTrapType);
 
     return addr;    // forward to the PACK

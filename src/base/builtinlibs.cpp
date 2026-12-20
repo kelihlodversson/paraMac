@@ -16,7 +16,8 @@ namespace
 {
     std::unordered_map<std::string, std::vector<map_entry_t>> builtins;
 
-    struct PPCCallback
+    // PowerPC branches to the embedded instruction on a four-byte boundary.
+    struct alignas(4) PPCCallback
     {
         GUEST_STRUCT;
         GUEST<GUEST<uint32_t>*> codePtr;

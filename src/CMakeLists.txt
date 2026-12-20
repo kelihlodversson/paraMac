@@ -9,6 +9,7 @@ if(PARAMAC_PTOS_PREFLIGHT_ONLY)
 endif()
 
 if(PARAMAC_PTOS)
+    set(PTOS_NATIVE_INCLUDE_DIR "" CACHE PATH "Directory containing the pTOS public headers")
     set(FRONT_ENDS headless CACHE STRING "pTOS frontends (headless or ptos)")
 else()
     set(FRONT_ENDS headless CACHE STRING "Frontends for host development")
@@ -582,9 +583,24 @@ list(APPEND sources ${trap_entry_sources})
 add_library(romlib ${sources}
         ${GENERATED_FILES}
     )
+if(PARAMAC_PTOS AND CMAKE_SYSTEM_PROCESSOR STREQUAL m68k AND NOT TWENTYFOUR)
+    enable_language(ASM)
+    target_sources(romlib PRIVATE base/ptos_native_68k.cpp base/ptos_native_68k.S)
+    set_property(SOURCE base/ptos_native_68k.S APPEND PROPERTY COMPILE_OPTIONS -m68020-60)
+    set_property(SOURCE base/ptos_native_68k.cpp APPEND PROPERTY INCLUDE_DIRECTORIES
+        "${PROJECT_SOURCE_DIR}/syn68k/runtime/include")
+    # Let the executable stub array replace syn68k's tentative C storage.
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/syn68k/runtime/callback.c"
+        TARGET_DIRECTORY syn68k APPEND PROPERTY COMPILE_OPTIONS -fcommon)
+endif()
 
 target_include_directories(romlib PUBLIC . include/ ${CMAKE_CURRENT_BINARY_DIR}/api/ ${CMAKE_CURRENT_BINARY_DIR})
 target_include_directories(romlib PUBLIC config/os/${HOST_OS})
+if(PARAMAC_PTOS AND PTOS_NATIVE_INCLUDE_DIR)
+    # The kernel headers supplement SDK 1.0.7 without shadowing its libc.
+    set_property(SOURCE mman/mman.cpp base/ptos_native_68k.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "-idirafter" "${PTOS_NATIVE_INCLUDE_DIR}")
+endif()
 
 
 target_compile_definitions(romlib PUBLIC
@@ -627,6 +643,15 @@ endforeach()
 foreach(FRONT_END ${BUILT_FRONT_ENDS})
     add_executable(executor-${FRONT_END} main.cpp ${platform_resource_files})
     target_link_libraries(executor-${FRONT_END} romlib front-end-headless)
+    if(PARAMAC_PTOS)
+        if(FRONT_END STREQUAL headless)
+            set_target_properties(executor-${FRONT_END} PROPERTIES OUTPUT_NAME paramac-headless SUFFIX .ttp)
+        else()
+            set_target_properties(executor-${FRONT_END} PROPERTIES OUTPUT_NAME paramac SUFFIX .app)
+        endif()
+        # Leave the Macintosh RAM range free for exact guest mappings.
+        target_link_options(executor-${FRONT_END} PRIVATE "-Wl,-Ttext-segment=0x41000000")
+    endif()
     if(PARAMAC_PTOS AND CMAKE_SYSTEM_PROCESSOR STREQUAL x86_64)
         # Pass libm in place so the C++ driver does not move it after libstdc++.
         target_link_libraries(executor-${FRONT_END} "-Wl,-lm")
@@ -659,12 +684,12 @@ message("All Front Ends: ${FRONT_ENDS}")
 message("Built Front Ends: ${BUILT_FRONT_ENDS}")
 list(GET BUILT_FRONT_ENDS 0 DEFAULT_FRONT_END)
 message("Default Front End: ${DEFAULT_FRONT_END}")
-if(PARAMAC_PTOS)
-    set_target_properties(executor-${DEFAULT_FRONT_END} PROPERTIES OUTPUT_NAME paramac)
-elseif(APPLE AND NOT ${DEFAULT_FRONT_END} STREQUAL headless)
-    set_target_properties(executor-${DEFAULT_FRONT_END} PROPERTIES OUTPUT_NAME "Executor 2000")
-else()
-    set_target_properties(executor-${DEFAULT_FRONT_END} PROPERTIES OUTPUT_NAME executor)
+if(NOT PARAMAC_PTOS)
+    if(APPLE AND NOT ${DEFAULT_FRONT_END} STREQUAL headless)
+        set_target_properties(executor-${DEFAULT_FRONT_END} PROPERTIES OUTPUT_NAME "Executor 2000")
+    else()
+        set_target_properties(executor-${DEFAULT_FRONT_END} PROPERTIES OUTPUT_NAME executor)
+    endif()
 endif()
 
 if(PARAMAC_BUILD_TESTS AND TARGET executor-headless)

@@ -77,6 +77,12 @@ jobs:
             kernel_config: virt-arm-desktop
             kernel_image: virt-arm.elf
             qemu_packages: qemu-system-arm
+          - target: m68k
+            sdk_arch: m68k
+            sdk_root: /opt/ptos/m68k
+            kernel_config: virt-m68k-desktop
+            kernel_image: virt-m68k.elf
+            qemu_packages: qemu-system-misc
     env:
       PTOS_SDK_VERSION: '1.0.7'
       PTOS_TARGET: ${{ matrix.target }}
@@ -122,7 +128,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: kelihlodversson/pTOS
-          ref: beb1cdc614ff7d2f452081badde91008623a8867
+          ref: c979882f4a6d9cbac67116b2fe26170a9960d5ba
           path: build/ptos-kernel
           submodules: recursive
 
@@ -153,25 +159,25 @@ jobs:
       - name: Run the headless Macintosh fixture in QEMU
         run: |
           python3 tests/ptos_headless.py "$PTOS_TARGET" "$PTOS_SDK_ROOT" \
-            build/ptos-kernel build/ptos/executor-headless.elf
+            build/ptos-kernel build/ptos/paramac-headless.ttp
 
       - name: Verify the Macintosh and GEM windows in QEMU
         run: |
-          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.app \
             --screenshot "build/ptos/paramac-$PTOS_TARGET.ppm"
 
       - name: Drive CUIS input and Toolbox tracking in QEMU
         run: |
-          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf --input
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.app --input
 
       - name: Switch and track the Macintosh and GEM menus in QEMU
         run: |
-          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.app \
             --menus --screenshot "build/ptos/paramac-menus-$PTOS_TARGET.ppm"
 
       - name: Verify native desktop integration in QEMU
         run: |
-          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.app \
             --integration --screenshot "build/ptos/paramac-desktop-$PTOS_TARGET.ppm"
 
       - name: Check out native TeraDesk
@@ -185,7 +191,7 @@ jobs:
         run: |
           export PATH="$PTOS_SDK_ROOT/bin:$PATH"
           make -C build/teradesk -j4 ptos PTOS_ARCH="$PTOS_TARGET" PTOS="$GITHUB_WORKSPACE/build/ptos-kernel"
-          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.elf \
+          python3 tests/ptos_rootless.py "$PTOS_TARGET" build/ptos-kernel build/ptos/paramac.app \
             --integration --teradesk "build/teradesk/build/ptos-$PTOS_TARGET" \
             --screenshot "build/ptos/paramac-teradesk-$PTOS_TARGET.ppm"
 
