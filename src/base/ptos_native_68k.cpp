@@ -53,15 +53,12 @@ void unpackCCR(uint16_t ccr)
 }
 }
 
-bool native68KRequested = false;
+bool native68KEnabled = false;
 
 bool initNative68K(bool logTraps)
 {
     if(ROMlib_offset)
-    {
-        fprintf(stderr, "ParaMac: native 68k requires an identity mapping at address zero\n");
         return false;
-    }
 
     for(unsigned trap = PTOS_LINE_A_FIRST; trap <= PTOS_LINE_A_LAST; ++trap)
     {
@@ -75,7 +72,7 @@ bool initNative68K(bool logTraps)
 
 void publishNative68KCode(syn68k_addr_t address, size_t size)
 {
-    if(!size || !native68KRequested)
+    if(!size || !native68KEnabled)
         return;
     if(address >= ROMlib_memtop || size > ROMlib_memtop - address)
         nativeFailure("code range", address);

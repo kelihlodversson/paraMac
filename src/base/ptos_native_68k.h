@@ -11,7 +11,7 @@
 #if PARAMAC_NATIVE_68K
 namespace Executor
 {
-    extern bool native68KRequested;
+    extern bool native68KEnabled;
     bool initNative68K(bool logTraps);
     void publishNative68KCode(syn68k_addr_t address, size_t size);
     void executeNative68K(syn68k_addr_t pc);

@@ -24,7 +24,7 @@ void Executor::execute68K(uint32_t addr)
 {
     currentCPUMode = CPUMode::m68k;
 #if PARAMAC_NATIVE_68K
-    if(native68KRequested)
+    if(native68KEnabled)
     {
         executeNative68K(addr);
         return;

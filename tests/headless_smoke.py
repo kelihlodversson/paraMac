@@ -54,7 +54,7 @@ def build_resource_fork(resources):
     return fork_header.ljust(256, b"\0") + data + fork_header + resource_map
 
 
-def write_ppc_application(path):
+def write_ppc_application(path, *, code1=None):
     # Exercise big-endian memory and a CFM import. A failed byte load goes
     # to an illegal PPC system call instead of the Toolbox SysBeep callback.
     code = struct.pack(">14I",
@@ -92,7 +92,8 @@ def write_ppc_application(path):
     pef += sections + code + data + loader
     cfrg = struct.pack(">8I", 0, 0, 1, 0, 0, 0, 0, 1)
     cfrg += struct.pack(">4s4IhBB4IHBB", b"pwpc", 0, 0, 0, 0, 0, 1, 1, 0, len(pef), 0, 0, 44, 0, 0)
-    write_application(path, include_code=False, extra_resources={b"cfrg": (cfrg,)}, data_fork=pef)
+    write_application(path, include_code=code1 is not None, code1=code1,
+                      extra_resources={b"cfrg": (cfrg,)}, data_fork=pef)
 
 
 def check_launch(executor):

@@ -109,6 +109,10 @@ static std::string controlEndpoint;
 static bool flag_direct = false;
 
 static bool flag_headless = false;
+#if PARAMAC_NATIVE_68K
+static bool requireNative68K = false;
+static bool emulate68K = false;
+#endif
 static std::optional<fs::path> flag_record, flag_playback;
 
 /* 0 means "use default". */
@@ -231,7 +235,8 @@ static std::vector<std::string> parseCommandLine(int& argc, char **argv)
 #endif
     options.flag("direct", flag_direct, "require a Macintosh application and exit when it quits");
 #if PARAMAC_NATIVE_68K
-    options.flag("native-68k", native68KRequested, "execute 32-bit Macintosh 68k code on the CPU");
+    options.flag("native-68k", requireNative68K, "require direct execution of Macintosh 68k code");
+    options.flag("emulate-68k", emulate68K, "use syn68k for Macintosh 68k code");
 #endif
     options.value<fs::path>("record", "record events to file",
         [&](fs::path value) {
@@ -359,6 +364,10 @@ static std::vector<std::string> parseCommandLine(int& argc, char **argv)
     try
     {
         unrecognized = options.parse(argc, argv);
+#if PARAMAC_NATIVE_68K
+        if(requireNative68K && emulate68K)
+            throw std::runtime_error("--native-68k and --emulate-68k are mutually exclusive");
+#endif
 
         std::cout << argc << ":";
         for(int i = 0; i < argc; i++)
@@ -481,8 +490,11 @@ int main(int argc, char **argv)
                 fprintf(stderr, "ParaMac: Macintosh RAM mapped at address zero\n");
 #endif
 #if PARAMAC_NATIVE_68K
-            if(native68KRequested && !initNative68K(logtraps))
+            if(!emulate68K)
+                native68KEnabled = initNative68K(logtraps);
+            if(requireNative68K && !native68KEnabled)
             {
+                fprintf(stderr, "ParaMac: native 68k requires an identity mapping at address zero\n");
                 exitStatus = EXIT_FAILURE;
                 return;
             }

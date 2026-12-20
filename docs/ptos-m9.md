@@ -21,8 +21,8 @@ cmake --build build/ptos-m68k --target executor-ptos executor-headless
 ```
 
 CI uses QEMU `virt` with a 68040 and the `virt-m68k-desktop` kernel
-configuration. The headless test launches a 68k application, checks Toolbox
-calls and exit status, then launches a PowerPC PEF. The PEF checks a
+configuration. The headless test launches the 68k slice of a fat application,
+checks Toolbox calls and exit status, then launches a PowerPC-only PEF. The PEF checks a
 big-endian memory access and calls `SysBeep` through a CFM import. The
 desktop tests exercise independent Mac and GEM windows, the legacy
 framebuffer, input, menus, and the native TeraDesk document association.
@@ -40,11 +40,15 @@ The kernel still requires a nonzero buffer address for file I/O.
 
 ## Direct 68k guest execution
 
-Run a 32-bit clean Macintosh application directly on an MMU m68k host
-with `paramac.app --native-68k app.bin` or `paramac-headless.ttp --native-68k app.bin`.
-This mode requires the identity
-mapping. Use it with applications you trust because the Macintosh code
-runs in ParaMac's own pTOS process. The default 68k backend is syn68k.
+On MMU m68k, `paramac.app app.bin` and `paramac-headless.ttp app.bin` run
+32-bit clean Macintosh 68k code directly when the identity mapping is available.
+Use this mode with applications you trust because their code runs in ParaMac's
+own pTOS process. Pass `--emulate-68k` to use syn68k for compatibility, or
+`--native-68k` to require the identity mapping at startup.
+
+A fat application with classic 68k `CODE` resources and a PowerPC CFM
+fragment starts from its 68k code. PowerPC-only applications use PowerCore.
+Pass `--ppc` to explicitly select the PowerPC fragment of a fat application.
 
 The native entry restores the Macintosh D and A registers, user stack
 and condition codes. pTOS redirects A-line exceptions through
@@ -59,7 +63,7 @@ are dispatched when execution returns to the host at a Toolbox or
 callback boundary. Use syn68k for code that relies on privileged
 instructions or other emulated CPU behavior. [pTOS trap ABI](https://github.com/kelihlodversson/ptOS/blob/c979882f4a6d9cbac67116b2fe26170a9960d5ba/doc/psetunimpl.txt)
 
-The QEMU headless fixture on m68k reads and writes `KeyMap` with
+The 68k slice of the QEMU headless fixture reads and writes `KeyMap` with
 absolute-short instructions and invokes `SysBeep` through the address
-returned by `GetToolTrapAddress`. It also exercises `Delay`,
-`ExitToShell` and the separate PowerPC CFM launch.
+returned by `GetToolTrapAddress`. It also exercises `Delay` and `ExitToShell`.
+A second launch of the fat fixture verifies `--emulate-68k`.

@@ -72,7 +72,8 @@ def run(target, prefix, kernel, executor, work):
                            0x307C, 1,          # movea.w #1,a0
                            0xA03B, 0xA9F4,     # Delay; ExitToShell
                            0x4AFC)             # fail: illegal
-        write_application(stage / "toolbox-smoke.bin", code1=code)
+        # The 68k slice beeps 37 and the PPC slice beeps 73.
+        write_ppc_application(stage / "toolbox-smoke.bin", code1=code)
         write_ppc_application(stage / "ppc.bin")
     else:
         write_application(stage / "toolbox-smoke.bin")
@@ -85,7 +86,7 @@ def run(target, prefix, kernel, executor, work):
         qemu, stdout=qemu_log, stderr=subprocess.STDOUT
     ) as process:
         try:
-            # The m68k fixture boots and launches six ELF processes under TCG.
+            # The m68k fixture also launches the PPC and compatibility cases under TCG.
             deadline = time.monotonic() + (300 if target == "m68k" else 120)
             while time.monotonic() < deadline and process.poll() is None:
                 if serial.exists():
@@ -94,17 +95,23 @@ def run(target, prefix, kernel, executor, work):
                 positive, _, failures = launch.partition("ParaMac smoke: guest exit ")
                 match = re.search(r"ParaMac smoke: rejected exits ((?:-?\d+ ){3}-?\d+)\r?\n", failures)
                 if match:
+                    _, _, emulated = failures.partition("ParaMac smoke: EMULATED BEGIN")
+                    emulated, _, _ = emulated.partition("ParaMac smoke: emulated exit ")
                     if (failures.startswith("0\n") and match.group(1) == "1 1 1 1"
                             and "Macintosh RAM mapped at address zero" in positive
                             and re.search(r"SysBeep\([\s\S]*Delay\([\s\S]*ExitToShell\(", positive)
                             and (target != "m68k"
                                  or ("native 68k A-line reached pTOS" in positive
                                      and "SysBeep(37)" in positive
-                                     and re.search(r"PPC BEGIN[\s\S]*SysBeep\(73\)[\s\S]*PPC exit 0\b", failures)))
+                                     and re.search(r"PPC BEGIN[\s\S]*SysBeep\(73\)[\s\S]*PPC exit 0\b", failures)
+                                     and "SysBeep(37)" in emulated
+                                     and "native 68k A-line reached pTOS" not in emulated
+                                     and "ParaMac smoke: emulated exit 0\n" in failures))
                             and failures.count("cannot open") >= 3 and "launch failure" in failures
                             and "cannot open 'missing.txt' as a Macintosh document" in failures):
                         print(f"{target}: ParaMac verified Toolbox traps and launch exit statuses")
                         if target == "m68k":
+                            print(f"{target}: ParaMac selected the fat app's native 68k code and verified the syn68k override")
                             print(f"{target}: ParaMac verified native KeyMap access and a Toolbox function pointer")
                             print(f"{target}: ParaMac verified PowerPC CFM and a Toolbox import")
                         return
