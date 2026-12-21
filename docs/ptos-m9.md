@@ -1,4 +1,4 @@
-# ParaMac on MMU pTOS/m68k
+# ParaMac on pt/OS m68k with an MMU
 
 The m68k host build produces `paramac-headless.ttp` for the terminal and
 `paramac.app` for the CUIS/CDIS desktop. It supports syn68k and direct CPU execution for 32-bit Macintosh 68k
@@ -27,7 +27,7 @@ big-endian memory access and calls `SysBeep` through a CFM import. The
 desktop tests exercise independent Mac and GEM windows, the legacy
 framebuffer, input, menus, and the native TeraDesk document association.
 
-## Macintosh memory on pTOS
+## Macintosh memory on pt/OS
 
 On m68k, ARM and x32, ParaMac links above the guest RAM range and tries
 to place Macintosh RAM at virtual address zero using a private anonymous

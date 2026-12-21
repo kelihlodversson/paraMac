@@ -1,4 +1,4 @@
-# Logical QuickDraw screen on pTOS
+# Logical QuickDraw screen on pt/OS
 
 The main QuickDraw device already points at the process-local frame buffer.
 Using that memory for M8 preserves the `screenBits`, `ScrnBase`, main PixMap,

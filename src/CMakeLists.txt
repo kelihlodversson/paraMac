@@ -9,11 +9,22 @@ if(PARAMAC_PTOS_PREFLIGHT_ONLY)
 endif()
 
 if(PARAMAC_PTOS)
-    set(PTOS_NATIVE_INCLUDE_DIR "" CACHE PATH "Directory containing the pTOS public headers")
-    set(FRONT_ENDS headless CACHE STRING "pTOS frontends (headless or ptos)")
+    set(PTOS_NATIVE_INCLUDE_DIR "" CACHE PATH "Directory containing the pt/OS public headers")
+    set(available_frontends ptos headless)
 else()
-    set(FRONT_ENDS headless CACHE STRING "Frontends for host development")
+    set(available_frontends headless)
 endif()
+
+set(FRONT_ENDS headless CACHE STRING "Semicolon-separated frontends (ptos and/or headless)")
+if(NOT FRONT_ENDS)
+    message(FATAL_ERROR "Set FRONT_ENDS to at least one of: ${available_frontends}")
+endif()
+foreach(frontend IN LISTS FRONT_ENDS)
+    if(NOT frontend IN_LIST available_frontends)
+        message(FATAL_ERROR "Unsupported frontend '${frontend}'. Available frontends: ${available_frontends}")
+    endif()
+endforeach()
+list(REMOVE_DUPLICATES FRONT_ENDS)
 
 option(ENABLE_TRACY "Build with the Tracy profiler client" OFF)
 if(NOT TRACY_SOURCE_DIR AND DEFINED ENV{TRACY_SOURCE_DIR})
@@ -37,9 +48,6 @@ if(ENABLE_TRACY)
     target_include_directories(tracy-client PUBLIC ${TRACY_SOURCE_DIR}/public)
     target_compile_definitions(tracy-client PUBLIC ${TRACY_DEFINITIONS})
     target_link_libraries(tracy-client PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
-    if(WIN32)
-        target_link_libraries(tracy-client PUBLIC ws2_32 dbghelp)
-    endif()
 
     target_link_libraries(executor-tracy INTERFACE tracy-client)
     target_compile_definitions(executor-tracy INTERFACE
@@ -61,32 +69,6 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     )
 endif()
 
-if(PARAMAC_PTOS)
-    set(HOST_OS "ptos")
-elseif(WIN32)
-    set(HOST_OS "win32")
-    set(host_os_sources
-        config/os/win32/win_serial.cpp
-        config/os/win32/win_serial.h
-        config/os/win32/win_stat.h
-        config/os/win32/win_stat.cpp)
-    set(host_os_libs)
-elseif(APPLE AND UNIX)
-    set(HOST_OS "macosx")
-    set(host_os_sources
-        config/os/macosx/macosx.mm)
-    find_library(COCOA_LIBRARY Cocoa)
-    set(host_os_libs ${COCOA_LIBRARY})    
-elseif(UNIX AND NOT APPLE)
-    set(HOST_OS "linux")
-    set(host_os_sources)
-    set(host_os_libs)
-else()
-    set(host_os_sources)
-    set(host_os_libs)
-endif()
-source_group(HostOS FILES ${host_os_sources})
-
 if(CMAKE_COMPILER_IS_GNUCXX)
     # -Wno-enum-compare: Mac OSErr codes are currently spread between different
     #                    anonymous enums in the headers.
@@ -100,16 +82,9 @@ if(CMAKE_COMPILER_IS_GNUCXX)
         -Wno-enum-compare)
 endif()
 
-foreach(frontend IN LISTS FRONT_ENDS)
-    if(frontend STREQUAL "ptos")
-        if(NOT PARAMAC_PTOS)
-            message(FATAL_ERROR "The ptos frontend requires a pTOS target toolchain")
-        endif()
-        add_subdirectory(config/front-ends/ptos)
-    elseif(frontend MATCHES "^(x|sdl|sdl2|qt|wayland)$")
-        add_subdirectory(config/front-ends/${frontend})
-    endif()
-endforeach()
+if(ptos IN_LIST FRONT_ENDS)
+    add_subdirectory(config/front-ends/ptos)
+endif()
 add_subdirectory(config/front-ends/headless)
 
 function(linkheader from to variant)
@@ -305,9 +280,6 @@ set(sound_sources
     sound/snth5.cpp
 
     SpeechManager.cpp)
-if(HOST_OS STREQUAL macosx)
-set(sound_sources ${sound_sources} SpeechManager-MacBridge.mm)
-endif()
 source_group(Sound FILES ${sound_sources})
 
 set(num_sources
@@ -571,7 +543,7 @@ set(sources ${base_sources} ${mman_sources} ${vdriver_sources}
     ${error_sources} ${commandline_sources} ${prefs_sources}
     ${mactcp_sources}
     ${util_sources} ${debug_sources}
-    ${api_headers} ${structdump_sources} ${host_os_sources}
+    ${api_headers} ${structdump_sources}
     ${mpw_sources}
     ${include_sources})
 
@@ -595,7 +567,6 @@ if(PARAMAC_PTOS AND CMAKE_SYSTEM_PROCESSOR STREQUAL m68k AND NOT TWENTYFOUR)
 endif()
 
 target_include_directories(romlib PUBLIC . include/ ${CMAKE_CURRENT_BINARY_DIR}/api/ ${CMAKE_CURRENT_BINARY_DIR})
-target_include_directories(romlib PUBLIC config/os/${HOST_OS})
 if(PARAMAC_PTOS AND PTOS_NATIVE_INCLUDE_DIR)
     # The kernel headers supplement SDK 1.0.7 without shadowing its libc.
     set_property(SOURCE mman/mman.cpp base/ptos_native_68k.cpp APPEND PROPERTY
@@ -618,79 +589,37 @@ endif()
 if(PARAMAC_ENABLE_CONTROL)
     target_link_libraries(romlib paramac-control-deps)
 endif()
-if(WIN32 AND NOT MSVC AND PARAMAC_ENABLE_CONTROL)
-    # Standalone Asio uses Winsock. MinGW needs these libraries explicitly.
-    target_link_libraries(romlib ws2_32 mswsock)
-endif()
-
 target_link_libraries(romlib resources)
-target_link_libraries(romlib ${host_os_libs})
 
-if(APPLE)
-    set(platform_resource_files ../icon/executor.icns)
-    set_source_files_properties(../icon/executor.icns PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
-else()
-    set(platform_resource_files)
-endif()
+foreach(frontend IN LISTS FRONT_ENDS)
+    set(target executor-${frontend})
+    add_executable(${target} main.cpp)
+    target_link_libraries(${target} romlib front-end-headless)
+    set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
-set(BUILT_FRONT_ENDS)
-foreach(FRONT_END ${FRONT_ENDS})
-    if(TARGET front-end-${FRONT_END} OR ${FRONT_END} STREQUAL headless)
-        list(APPEND BUILT_FRONT_ENDS ${FRONT_END})
-    endif()
-endforeach()
-
-foreach(FRONT_END ${BUILT_FRONT_ENDS})
-    add_executable(executor-${FRONT_END} main.cpp ${platform_resource_files})
-    target_link_libraries(executor-${FRONT_END} romlib front-end-headless)
     if(PARAMAC_PTOS)
-        if(FRONT_END STREQUAL headless)
-            set_target_properties(executor-${FRONT_END} PROPERTIES OUTPUT_NAME paramac-headless SUFFIX .ttp)
-        else()
-            set_target_properties(executor-${FRONT_END} PROPERTIES OUTPUT_NAME paramac SUFFIX .app)
-        endif()
         # Leave the Macintosh RAM range free for exact guest mappings.
-        target_link_options(executor-${FRONT_END} PRIVATE "-Wl,-Ttext-segment=0x41000000")
-    endif()
-    if(PARAMAC_PTOS AND CMAKE_SYSTEM_PROCESSOR STREQUAL x86_64)
-        # Pass libm in place so the C++ driver does not move it after libstdc++.
-        target_link_libraries(executor-${FRONT_END} "-Wl,-lm")
-    endif()
-    if(${FRONT_END} STREQUAL headless)
-        target_compile_definitions(executor-${FRONT_END} PUBLIC -DHEADLESS_ONLY)
+        target_link_options(${target} PRIVATE "-Wl,-Ttext-segment=0x41000000")
+        if(CMAKE_SYSTEM_PROCESSOR STREQUAL x86_64)
+            # Pass libm in place so the C++ driver does not move it after libstdc++.
+            target_link_libraries(${target} "-Wl,-lm")
+        endif()
+
+        if(frontend STREQUAL headless)
+            set_target_properties(${target} PROPERTIES OUTPUT_NAME paramac-headless SUFFIX .ttp)
+        else()
+            set_target_properties(${target} PROPERTIES OUTPUT_NAME paramac SUFFIX .app)
+            target_link_libraries(${target} romlib front-end-ptos)
+        endif()
+        install(TARGETS ${target} RUNTIME DESTINATION bin)
     else()
-        target_link_libraries(executor-${FRONT_END} romlib front-end-${FRONT_END})
+        set_target_properties(${target} PROPERTIES OUTPUT_NAME executor)
     endif()
-    set_target_properties(executor-${FRONT_END} PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
-
-    if(APPLE AND NOT ${FRONT_END} STREQUAL headless)
-        set_target_properties(executor-${FRONT_END} PROPERTIES
-                MACOSX_BUNDLE TRUE
-                MACOSX_BUNDLE_IDENTIFIER com.github.autc04.executor
-                MACOSX_BUNDLE_ICON_FILE executor.icns
-                MACOSX_BUNDLE_BUNDLE_NAME "Executor 2000"
-            )
+    if(frontend STREQUAL headless)
+        target_compile_definitions(${target} PRIVATE HEADLESS_ONLY)
     endif()
-    
-    install(TARGETS executor-${FRONT_END}
-        RUNTIME DESTINATION bin
-        BUNDLE DESTINATION .)
-
 endforeach()
-
-message("All Front Ends: ${FRONT_ENDS}")
-message("Built Front Ends: ${BUILT_FRONT_ENDS}")
-list(GET BUILT_FRONT_ENDS 0 DEFAULT_FRONT_END)
-message("Default Front End: ${DEFAULT_FRONT_END}")
-if(NOT PARAMAC_PTOS)
-    if(APPLE AND NOT ${DEFAULT_FRONT_END} STREQUAL headless)
-        set_target_properties(executor-${DEFAULT_FRONT_END} PROPERTIES OUTPUT_NAME "Executor 2000")
-    else()
-        set_target_properties(executor-${DEFAULT_FRONT_END} PROPERTIES OUTPUT_NAME executor)
-    endif()
-endif()
 
 if(PARAMAC_BUILD_TESTS AND TARGET executor-headless)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)

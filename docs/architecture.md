@@ -1,16 +1,17 @@
-# Executor 2000 — Architecture Overview
+# ParaMac architecture on pt/OS
 
 > **AI-generated.** This document was produced with the assistance of an AI language model and may contain inaccuracies.
 
-This document is intended for C++ developers who want to contribute to Executor 2000. It explains how the major components fit together, not merely what they are.
+## 1. ParaMac and Executor 2000
 
----
+ParaMac runs classic Macintosh applications on ptOS using the ROM-free
+Toolbox implementation from Executor 2000. It supports Macintosh 68k and
+early PowerPC applications. CUIS and CDIS integrate individual Macintosh
+windows with the native GEM desktop.
 
-## 1. What Executor Is
-
-Executor 2000 is a classic Mac OS emulator targeting the 68K/early-PPC era (roughly 1984–1995). Its defining property is that it requires **no ROM file** and no original Apple software: every Mac OS API call is handled by a C++ implementation inside Executor itself. This philosophy is identical to WINE for Windows.
-
-The project originated commercially at ARDI in the 1990s, was open-sourced in 2008, and has been modernised ("2000") since 2019. It currently builds and runs on 64-bit Linux, macOS, and Windows, and includes rootless windowing (emulated windows appear on the host desktop).
+Executor began as a commercial product at ARDI in the 1990s and was
+open-sourced in 2008. Executor 2000 continues to serve other platforms.
+[Executor 2000 repository](https://github.com/autc04/executor)
 
 ---
 
@@ -46,8 +47,7 @@ The project originated commercially at ARDI in the 1990s, was open-sourced in 20
              │ I/O delivered through
 ┌────────────▼──────────────────────────────┐
 │   Platform Front-End (VideoDriver)        │
-│   Qt / SDL2 / Wayland / X11 / Win32 /     │
-│   headless                                │
+│   pt/OS CUIS/CDIS or headless              │
 └───────────────────────────────────────────┘
 ```
 
@@ -296,15 +296,12 @@ Events flow inward through `IEventListener` / `EventSink`. The front-end calls m
 
 | Directory | Front-end |
 |-----------|-----------|
-| `qt/` | Qt 6 (default) |
-| `sdl2/` | SDL 2 |
-| `sdl/` | SDL 1.2 |
-| `wayland/` | Native Wayland (via waylandpp) |
-| `x/` | X11 |
-| `win32/` | Win32 sources (not currently wired into the build; Windows builds use the Qt/SDL front-ends) |
-| `headless/` | Headless (for testing) |
+| `ptos/` | Native rootless windows using CUIS and CDIS |
+| `headless/` | Command-line runs on ptOS and hosted regression tests |
 
-`FRONT_ENDS` (default `qt x sdl sdl2 wayland`) lists the front-ends to build; the first one built is renamed to `executor` (on macOS: `Executor 2000`), and the others are named `executor-<front-end>` (e.g. `executor-wayland`). The headless front-end is only built when requested explicitly via `-DFRONT_ENDS=headless`.
+`FRONT_ENDS` defaults to `headless`. A ptOS toolchain accepts
+`-DFRONT_ENDS="ptos;headless"` to build both `paramac.app` and
+`paramac-headless.ttp`. The hosted test build produces `executor`.
 
 `VideoDriver` also provides clipboard integration via `putScrap` / `getScrap`, and cursor management (`setCursor`, `hideCursor`).
 
@@ -366,9 +363,12 @@ The top-level `CMakeLists.txt` enforces out-of-source builds (in-source builds a
 | `cxmon` | Debugger (submodule, GPL v2+) |
 | `lmdb` / `lmdbxx` | LMDB storage engine and its C++ wrapper (submodules) |
 | `cmrc` (`resources`) | CMakeRC resource bundle |
-| `executor`, `executor-<front-end>` | Emulator binaries |
+| `executor-ptos` | Native rootless application (`paramac.app`) |
+| `executor-headless` | Native command-line application (`paramac-headless.ttp`) or hosted test harness (`executor`) |
 
-`src/CMakeLists.txt` builds the emulator core and selects front-end sources based on `find_package` results for Qt, SDL2, SDL, Wayland, and X11.
+The cross-build imports native code generators built with
+`PARAMAC_HOST_TOOLS_ONLY=ON`. The hosted test harness is enabled with
+`PARAMAC_HOST_DEVELOPMENT=ON`.
 
 ### Resource embedding — cmrc
 
