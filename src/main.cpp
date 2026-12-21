@@ -194,17 +194,6 @@ static std::vector<std::string> parseCommandLine(int& argc, char **argv)
             flag_height = value.height;
             return true;
         });
-    options.value<double>("scale", "display scale relative to a standard (non-high-DPI) display. "
-            "The default of 1 shows one emulated pixel per host pixel on a "
-            "standard display and two per host pixel on a high-DPI display; "
-            "1.5 gives 3x on high-DPI and 1x on standard displays; 2 gives "
-            "4x on high-DPI and 2x on standard displays.",
-        [](double value) {
-            if(!(value > 0))
-                return false;
-            screen_scale = value;
-            return true;
-        });
     options.flag("grayscale", flag_grayscale, "grayscale graphics (for use with --bpp 2,4,8)");
 
 
@@ -331,7 +320,6 @@ static std::vector<std::string> parseCommandLine(int& argc, char **argv)
 
     options.group("Miscellaneous");
     options.flag("noclock", ROMlib_noclock, "disable timer interrupt");
-    options.flag("speech", ROMlib_speech_enabled, "enable speech manager (mac hosts only)");
     options.flag("noautorefresh", do_autorefresh_p, "turns off automatic detection of programs that bypass QuickDraw", false);
     options.store("refresh", ROMlib_refresh, "Handle programs that bypass QuickDraw, at a performance penalty."
             "Follow -refresh with an number indicating how many 60ths of a second "

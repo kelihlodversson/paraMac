@@ -38,7 +38,6 @@ bool ROMlib_pretend_help = false;
 bool ROMlib_pretend_alias = false;
 bool ROMlib_pretend_script = false;
 bool ROMlib_pretend_edition = false;
-bool ROMlib_speech_enabled = false;
 bool ROMlib_prefer_ppc = false;
 
 bool ROMlib_use_scan_codes = false;
