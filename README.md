@@ -9,7 +9,7 @@ CDIS.
 **ParaMac runs exclusively on ptOS.** For Linux, macOS, Windows and other
 platforms, use [Executor 2000](https://github.com/autc04/executor).
 
-Report ParaMac issues and follow the [implementation roadmap](https://github.com/kelihlodversson/pt-executor/issues)
+Report ParaMac issues and follow the [implementation roadmap](https://github.com/kelihlodversson/paraMac/issues)
 in this repository.
 
 License
