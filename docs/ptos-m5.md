@@ -51,7 +51,7 @@ python3 tests/ptos_rootless.py arm build/ptos-kernel build/ptos/paramac.app \
 The optional peer starts TeraDesk as a GEM application and waits for its
 AES menu registration before launching ParaMac.
 
-## pTOS dependencies
+## pt/OS dependencies
 
 - In the current CUIS ABI, showing a managed window assigns keyboard focus.
   Preserving foreign focus during a new or reopened window requires an

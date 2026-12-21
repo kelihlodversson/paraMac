@@ -10,19 +10,6 @@
 
 #include <base/common.h>
 
-#if defined(__APPLE__)
-// FIXME: #warning bad serial support right now
-// TODO: macOS is not in the USE_TERMIOS set below, so it still takes the
-// BSD sgtty path.  Linux and alpha were moved to POSIX termios; macOS has
-// perfectly good termios too, so the sgtty branch could most likely be
-// deleted outright -- it just needs testing on a Mac.
-#include <sgtty.h>
-#include <sys/errno.h>
-#include <sys/types.h>
-#include <sys/param.h>
-#include <stdio.h>
-#endif /* defined (__APPLE__) */
-
 #include <Serial.h>
 #include <DeviceMgr.h>
 #include <FileMgr.h>
@@ -37,34 +24,14 @@
 #include <base/traps.impl.h>
 #include <utility>
 
-#if defined(_WIN32)
-#include "win_serial.h"
-#else
 #include <rsys/unixio.h>
-#endif
 
-#if !defined(_WIN32) && !PARAMAC_PTOS
+#if !PARAMAC_PTOS
+#include <sys/ioctl.h>
 #include <termios.h>
 #endif
 
-#if defined(__linux__) || defined(__APPLE__)
-#include <sys/ioctl.h>
-#endif
-
 using namespace Executor;
-
-/* Use the POSIX termios API rather than the ancient BSD sgtty one.
- * This used to be spelled TERMIO and used the System V <termio.h>
- * interface (struct termio, TCGETA/TCSETAW/TCSBRK/TCXONC), which glibc
- * dropped in 2.42.
- *
- * Everything guarded by USE_TERMIOS is plain POSIX.1-2001; the platform
- * list is narrow only because the sgtty fallback has never been retested,
- * not because anything here is Linux-specific.  See the __APPLE__ block
- * at the top of the file. */
-#if defined(__alpha) || defined(__linux__)
-#define USE_TERMIOS
-#endif
 
 /*
  * TODO:
@@ -92,7 +59,6 @@ using namespace Executor;
 
 #define SER_START (1)
 #define SER_STOP (0)
-
 
 #if !PARAMAC_PTOS
 static OSErr C_ROMlib_serialopen(ParmBlkPtr pbp, DCtlPtr dcp);
@@ -199,35 +165,11 @@ OSErr Executor::SerStatus(INTEGER rn, SerStaRec *serstap) /* IMII-253 */
 #if !PARAMAC_PTOS
 #define OPENBIT (1 << 0)
 
-#if !defined(_WIN32)
-#if defined(USE_TERMIOS)
-
 typedef struct
 {
     LONGINT fd; /* will be the same for both In and Out */
     struct termios state;
 } hidden, *hiddenp;
-
-#else
-
-typedef struct
-{
-    LONGINT fd; /* will be the same for both In and Out */
-    struct sgttyb sgttyb;
-    struct tchars tchars;
-    ULONGINT lclmode;
-} hidden, *hiddenp;
-
-#endif
-#else
-
-typedef struct
-{
-    LONGINT fd; /* probably need to save more state information */
-    /* right now we just use fd to keep track of which port we're talking to */
-} hidden, *hiddenp;
-
-#endif
 
 typedef GUEST<hiddenp> *hiddenh;
 
@@ -261,8 +203,6 @@ static DCtlPtr otherdctl(ParmBlkPtr pbp)
     return h ? *h : 0;
 }
 
-#if defined(__linux__) || defined(__APPLE__)
-
 /*
  * NOTE:  Currently we're using cufa and cufb; we really should
  *	  delay the opening until we know just what type of flow
@@ -286,7 +226,6 @@ static const char *specialname(ParmBlkPtr pbp)
     }
     return retval;
 }
-#endif /* defined (__linux__) || defined (__APPLE__) */
 
 typedef void (*compfuncp)(void);
 
@@ -299,10 +238,8 @@ typedef void (*compfuncp)(void);
         callcomp(pbp, (pbp)->ioParam.ioCompletion, err);                     \
     return err
 
-
 #define SERIALDEBUG
 #endif
-
 
 int ROMlib_lasterrnomapped;
 
@@ -332,10 +269,8 @@ OSErr Executor::ROMlib_maperrno() /* INTERNAL */
         {ESPIPE, posErr},
         {EROFS, wPrErr},
         {EMLINK, dirFulErr},
-#if !defined(_WIN32)
         {ETXTBSY, fBsyErr},
         {EWOULDBLOCK, permErr},
-#endif
     };
 
     const int errno_save = errno;
@@ -356,16 +291,13 @@ OSErr Executor::ROMlib_maperrno() /* INTERNAL */
     return retval;
 }
 
-
 #if !PARAMAC_PTOS
 static OSErr C_ROMlib_serialopen(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
 {
     OSErr err;
     DCtlPtr otherp;
     hiddenh h;
-#if defined(__linux__) || defined(__APPLE__)
     const char *devname;
-#endif
 
     err = noErr;
     if(!(dcp->dCtlFlags & OPENBIT))
@@ -380,36 +312,23 @@ static OSErr C_ROMlib_serialopen(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
         }
         else
         {
-#if defined(__linux__) || defined(__APPLE__)
             err = permErr;
             if((devname = specialname(pbp)))
             {
                 err = noErr;
             }
-#endif
             if(err == noErr)
             {
-#if defined(__linux__) || defined(__APPLE__)
                 (*h)->fd = open(devname, O_RDWR, 0);
                 if((*h)->fd < 0)
                     err = ROMlib_maperrno();
                 else
                 {
-#if defined(USE_TERMIOS)
                     err = tcgetattr((*h)->fd, &(*h)->state) < 0 ? ROMlib_maperrno() : noErr;
-#else
-                    if(ioctl((*h)->fd, TIOCGETP, &(*h)->sgttyb) < 0 || ioctl((*h)->fd, TIOCGETC, &(*h)->tchars) < 0 || ioctl((*h)->fd, TIOCLGET, &(*h)->lclmode) < 0)
-                        err = ROMlib_maperrno();
-#endif
-#else
-                (*h)->fd = (pbp->cntrlParam.ioCRefNum == AINREFNUM || pbp->cntrlParam.ioCRefNum == AOUTREFNUM) ? 0 : 1;
-#endif
                     dcp->dCtlFlags |= OPENBIT;
                     SerReset(pbp->cntrlParam.ioCRefNum,
                              (pbp->cntrlParam.ioCRefNum == AINREFNUM || pbp->cntrlParam.ioCRefNum == AOUTREFNUM) ? LM(SPPortA) : LM(SPPortB));
-#if defined(__linux__) || defined(__APPLE__)
                 }
-#endif
             }
         }
     }
@@ -447,14 +366,7 @@ static OSErr C_ROMlib_serialprime(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
                 {
 /* this may have to be changed since we aren't looking for
 		   parity and framing errors */
-#if defined(__linux__) || defined(__APPLE__)
                     pbp->ioParam.ioActCount = read((*h)->fd, buf, req_count);
-#elif defined(_WIN32)
-                    pbp->ioParam.ioActCount = serial_bios_read((*h)->fd, buf,
-                                                                  req_count);
-#else
-// FIXME: #warning not sure what to do here
-#endif
 #if defined(SERIALDEBUG)
                     warning_trace_info("serial prime read %d bytes, first is 0x%0x",
                                        (LONGINT)pbp->ioParam.ioActCount,
@@ -472,15 +384,8 @@ static OSErr C_ROMlib_serialprime(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
                                        (LONGINT)req_count,
                                        (LONGINT)(unsigned char)buf[0]);
 #endif
-#if defined(__linux__) || defined(__APPLE__)
                     pbp->ioParam.ioActCount = write((*h)->fd,
                                                        buf, req_count);
-#elif defined(_WIN32)
-                    pbp->ioParam.ioActCount = serial_bios_write((*h)->fd,
-                                                                   buf, req_count);
-#else
-// FIXME: #warning not sure what to do here
-#endif
                 }
                 break;
             default:
@@ -494,54 +399,9 @@ static OSErr C_ROMlib_serialprime(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
     DOCOMPLETION(pbp, err);
 }
 
-#if defined(USE_TERMIOS)
-
-#define OURCS7 (CS7)
-#define OURCS8 (CS8)
-#define OURODDP (PARENB | PARODD)
-#define OUREVENP (PARENB)
-
-/* EXTA/EXTB are legacy BSD aliases, exposed by glibc only under
- * _DEFAULT_SOURCE and not part of POSIX; B19200/B38400 are.  The sgtty
- * branch below still needs the EXT* spellings, where they are sgtty
- * speed codes rather than termios ones. */
-#define OURB19200 (B19200)
-#define OURB38400 (B38400)
-
-#else
-
-#define OURCS7 (0)
-
-#if defined(NEXTSTEP)
-#define OURCS8 (LPASS8 | LPASS8OUT)
-#else
-#define OURCS8 (LPASS8)
-#endif
-
-#define OURODDP (ODDP)
-#define OUREVENP (EVENP)
-
-#define OURB19200 (EXTA)
-#define OURB38400 (EXTB)
-
-#endif
-
 static OSErr serset(LONGINT fd, INTEGER param)
 {
-#if defined(_WIN32)
-    OSErr retval;
-
-    retval = serial_bios_serset(fd, param);
-    return retval;
-#else
-
-#if defined(USE_TERMIOS)
     struct termios settings;
-#else
-    struct sgttyb sgttyb;
-    struct tchars tchars;
-    ULONGINT lclmode;
-#endif
 
     OSErr err;
     LONGINT baud, csize, stopbits, parity;
@@ -578,10 +438,10 @@ static OSErr serset(LONGINT fd, INTEGER param)
             baud = B9600;
             break;
         case baud19200:
-            baud = OURB19200;
+            baud = B19200;
             break;
         case 1: /* really 38400 according to Terminal 2.2 source */
-            baud = OURB38400;
+            baud = B38400;
             break;
         case baud3600: /* these case labels aren't necessary since they */
         case baud7200: /* fall into default anyway, just thought you */
@@ -609,11 +469,11 @@ static OSErr serset(LONGINT fd, INTEGER param)
             break;
 
         case data7:
-            csize = OURCS7;
+            csize = CS7;
             break;
 
         case data8:
-            csize = OURCS8;
+            csize = CS8;
             break;
     }
 
@@ -621,11 +481,11 @@ static OSErr serset(LONGINT fd, INTEGER param)
     {
 
         case oddParity:
-            parity = OURODDP;
+            parity = (PARENB | PARODD);
             break;
 
         case evenParity:
-            parity = OUREVENP;
+            parity = PARENB;
             break;
 
         default:
@@ -639,10 +499,8 @@ static OSErr serset(LONGINT fd, INTEGER param)
             stopbits = 0;
             break;
         case 3:
-#if defined(USE_TERMIOS)
             stopbits = CSTOPB;
             break;
-#endif
         case 0:
         case 2:
             err = controlErr;
@@ -651,7 +509,6 @@ static OSErr serset(LONGINT fd, INTEGER param)
 
     if(err == noErr)
     {
-#if defined(USE_TERMIOS)
         /* Build the line settings from scratch.  Zero first: the old
          * System V version left c_cc[] uninitialized, which meant VMIN
          * and VTIME were garbage.  VMIN = VTIME = 0 gives a polling
@@ -671,131 +528,46 @@ static OSErr serset(LONGINT fd, INTEGER param)
             err = ROMlib_maperrno();
         else
             err = tcsetattr(fd, TCSADRAIN, &settings) < 0 ? ROMlib_maperrno() : noErr;
-#else
-        sgttyb.sg_ispeed = sgttyb.sg_ospeed = baud;
-        sgttyb.sg_erase = -1;
-        sgttyb.sg_kill = -1;
-        sgttyb.sg_flags = TANDEM | CBREAK | parity;
-        tchars.t_intrc = -1;
-        tchars.t_quitc = -1;
-#if 0 /* This isn't the place to mess with flow control */
-	if (sershkp->fXOn || sershkp->fInX) {
-	    tchars.t_startc = sershkp->xOn;
-	    tchars.t_stopc = sershkp->xOff;
-	} else {
-	    tchars.t_startc = sershkp->xOn;
-	    tchars.t_stopc = sershkp->xOff;
-	}
-	/* Cliff, LDECCTQ restricts XON to startc ONLY! --Lee */
-	lclmode = sershkp->fXOn ? LDECCTQ : 0;
-#else
-        lclmode = 0;
-#endif
-        tchars.t_eofc = -1;
-        tchars.t_brkc = -1;
-        lclmode |= LLITOUT | LNOHANG | csize | LNOFLSH;
-        if(ioctl(fd, TIOCSETP, &sgttyb) < 0 || ioctl(fd, TIOCSETC, &tchars) < 0 || ioctl(fd, TIOCLSET, &lclmode) < 0)
-            err = ROMlib_maperrno();
-#endif
     }
     return err;
-#endif
 }
 
 static OSErr serxhshake(LONGINT fd, SerShk *sershkp)
 {
-#if defined(_WIN32)
-    OSErr retval;
-
-    retval = serial_bios_serxhshake(fd, sershkp);
-    return retval;
-#else
-
-#if defined(USE_TERMIOS)
     struct termios settings;
-#else
-    struct sgttyb sgttyb;
-    struct tchars tchars;
-#endif
     OSErr err;
 
     err = noErr;
-#if defined(USE_TERMIOS)
     if(tcgetattr(fd, &settings) < 0)
         err = ROMlib_maperrno();
-#else
-    if(ioctl(fd, TIOCGETP, &sgttyb) < 0 || ioctl(fd, TIOCGETC, &tchars) < 0)
-        err = ROMlib_maperrno();
-#endif
     else
     {
         if(sershkp->fXOn)
         {
-#if defined(USE_TERMIOS)
             settings.c_iflag |= IXON;
         }
         else
             settings.c_iflag &= ~IXON;
-#else
-            /* NB: LDECCTQ is left (un)set in the local mode word. */
-            tchars.t_startc = -1;
-            tchars.t_stopc = -1;
-        }
-        else
-        {
-            tchars.t_startc = sershkp->xOn;
-            tchars.t_stopc = sershkp->xOff;
-        }
-#endif
         if(sershkp->fInX)
         {
-#if defined(USE_TERMIOS)
             settings.c_iflag |= IXOFF;
         }
         else
             settings.c_iflag &= ~IXOFF;
         err = tcsetattr(fd, TCSADRAIN, &settings) < 0 ? ROMlib_maperrno() : noErr;
-#else
-            /* Can't enable TANDEM without setting startc & stopc. If I
-	     * do that, input flow control is also enabled. This is what
-	     * has been implemented here. The alternative is to refuse the
-	     * request.
-	     */
-            sgttyb.sg_flags |= TANDEM;
-            tchars.t_startc = sershkp->xOn;
-            tchars.t_stopc = sershkp->xOff;
-        }
-        else
-            sgttyb.sg_flags &= ~TANDEM;
-        if(ioctl(fd, TIOCSETP, &sgttyb) < 0 || ioctl(fd, TIOCSETC, &tchars) < 0)
-            err = ROMlib_maperrno();
-#endif
     }
     return err;
-#endif
 }
 
 static OSErr setbaud(LONGINT fd, INTEGER baud)
 {
-#if defined(_WIN32)
-    OSErr retval;
-
-    retval = serial_bios_setbaud(fd, baud);
-    return retval;
-#else
-
-#if defined(USE_TERMIOS)
     struct termios settings;
-#else
-    struct sgttyb sgttyb;
-#endif
     static INTEGER rates[] = {
         50, 75, 110, 134, 150, 200, 300,
         600, 1200, 1800, 2400, 4800, 9600, 19200,
         (INTEGER)38400, (INTEGER)32767,
     },
                    *ip;
-#if defined(USE_TERMIOS)
     /* Parallel to rates[], minus the 32767 sentinel.  The old code
      * relied on the B* constants being numerically equal to the index
      * plus one, which is true on Linux but is not portable. */
@@ -804,7 +576,6 @@ static OSErr setbaud(LONGINT fd, INTEGER baud)
         B600, B1200, B1800, B2400, B4800, B9600, B19200,
         B38400,
     };
-#endif
     OSErr err;
 
     for(ip = rates; *ip < baud; ip++)
@@ -813,41 +584,24 @@ static OSErr setbaud(LONGINT fd, INTEGER baud)
      * the front of the array for any requested rate <= 50. */
     if(*ip == 32767 || (ip != rates && ip[0] - baud > baud - ip[-1]))
         --ip;
-#if defined(USE_TERMIOS)
     if(tcgetattr(fd, &settings) < 0)
-#else
-    if(ioctl(fd, TIOCGETP, &sgttyb) < 0)
-#endif
         err = ROMlib_maperrno();
     else
     {
-#if defined(USE_TERMIOS)
         speed_t speed = speeds[ip - rates];
 
         if(cfsetispeed(&settings, speed) < 0 || cfsetospeed(&settings, speed) < 0)
             err = ROMlib_maperrno();
         else
             err = tcsetattr(fd, TCSADRAIN, &settings) < 0 ? ROMlib_maperrno() : noErr;
-#else
-        sgttyb.sg_ispeed = sgttyb.sg_ospeed = ip - rates + 1;
-        err = ioctl(fd, TIOCGETP, &sgttyb) < 0 ? ROMlib_maperrno() : noErr;
-#endif
     }
     return err;
-#endif
 }
 
 static OSErr ctlbrk(LONGINT fd, INTEGER flag)
 {
-#if defined(_WIN32)
-    OSErr retval;
-
-    retval = serial_bios_ctlbrk(fd, flag);
-    return retval;
-#else
     OSErr err;
 
-#if defined(USE_TERMIOS)
     if(flag == SER_START)
     {
         /* NOTE:  This will send a break for 1/4 sec */
@@ -855,31 +609,16 @@ static OSErr ctlbrk(LONGINT fd, INTEGER flag)
     }
     else
         err = noErr;
-#else
-    err = ioctl(fd, flag == SER_START ? TIOCSBRK : TIOCCBRK, 0);
-#endif
     return err < 0 ? ROMlib_maperrno() : noErr;
-#endif
 }
 
 static OSErr flow(LONGINT fd, LONGINT flag)
 {
-#if defined(_WIN32)
-    OSErr retval;
-
-    retval = serial_bios_setflow(fd, flag);
-    return retval;
-#else
     OSErr err;
 
-#if defined(USE_TERMIOS)
     /* TCXONC's 0/1 arguments were TCOOFF/TCOON. */
     err = tcflow(fd, flag == SER_STOP ? TCOOFF : TCOON);
-#else
-    err = ioctl(fd, flag == SER_STOP ? TIOCSTOP : TIOCSTART, 0);
-#endif
     return err < 0 ? ROMlib_maperrno() : noErr;
-#endif
 }
 
 #define SERKILLIO 1
@@ -924,18 +663,10 @@ static OSErr C_ROMlib_serialctl(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
                 err = setbaud((*h)->fd, pbp->cntrlParam.csParam[0]);
                 break;
             case kSERDMiscOptions:
-#if defined(_WIN32)
-                err = serial_bios_setdtr((*h)->fd);
-#else
                 err = controlErr; /* not supported */
-#endif
                 break;
             case kSERDAssertDTR:
-#if defined(_WIN32)
-                err = serial_bios_clrdtr((*h)->fd);
-#else
                 err = controlErr; /* not supported */
-#endif
                 break;
             case kSERDNegateDTR:
                 err = controlErr; /* not supported */
@@ -955,25 +686,21 @@ static OSErr C_ROMlib_serialctl(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
             case kSERDSendXOn:
                 err = controlErr; /* not supported */
                 break;
-#if defined(__linux__) || defined(__APPLE__)
             case kSERDSendXOnOut:
             {
                 char c = XONC;
                 err = write((*h)->fd, &c, 1) != 1 ? ROMlib_maperrno() : noErr;
                 break;
             }
-#endif
             case kSERDSendXOff:
                 err = controlErr; /* not supported */
                 break;
-#if defined(__linux__) || defined(__APPLE__)
             case kSERDSendXOffOut:
             {
                 char c = XOFFC;
                 err = write((*h)->fd, &c, 1) != 1 ? ROMlib_maperrno() : noErr;
                 break;
             }
-#endif
             case kSERDResetChannel:
                 err = controlErr; /* not supported */
                 break;
@@ -1009,11 +736,7 @@ static OSErr C_ROMlib_serialstatus(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
         switch(pbp->cntrlParam.csCode)
         {
             case kSERDInputCount:
-#if defined(__linux__) || defined(__APPLE__)
                 if(ioctl((*h)->fd, FIONREAD, &n) < 0)
-#else
-                if(serial_bios_fionread((*h)->fd, &n) < 0)
-#endif
                     err = ROMlib_maperrno();
                 else
                 {
@@ -1025,11 +748,7 @@ static OSErr C_ROMlib_serialstatus(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
                 }
                 break;
             case kSERDStatus:
-#if defined(__linux__) || defined(__APPLE__)
                 if(ioctl((*h)->fd, FIONREAD, &n) < 0)
-#else
-                if(serial_bios_fionread((*h)->fd, &n) < 0)
-#endif
                     err = ROMlib_maperrno();
                 else
                 {
@@ -1055,16 +774,8 @@ static OSErr C_ROMlib_serialstatus(ParmBlkPtr pbp, DCtlPtr dcp) /* INTERNAL */
 
 static void restorecloseanddispose(hiddenh h)
 {
-#if defined(__linux__) || defined(__APPLE__)
-#if defined(USE_TERMIOS)
     tcsetattr((*h)->fd, TCSADRAIN, &(*h)->state);
-#else
-    ioctl((*h)->fd, TIOCSETP, &(*h)->sgttyb);
-    ioctl((*h)->fd, TIOCSETC, &(*h)->tchars);
-    ioctl((*h)->fd, TIOCLSET, &(*h)->lclmode);
-#endif
     close((*h)->fd);
-#endif
     DisposeHandle((Handle)h);
 }
 

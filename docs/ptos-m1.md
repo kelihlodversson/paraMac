@@ -1,4 +1,4 @@
-# ParaMac on pTOS x32 and ARM
+# ParaMac on pt/OS x32 and ARM
 
 M1 develops headless ParaMac for x86-64 x32 and ARMv7-A in parallel. CMake
 selects x32 by default and provides a toolchain file for ARM. See

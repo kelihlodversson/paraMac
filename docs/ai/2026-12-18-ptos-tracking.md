@@ -1,4 +1,4 @@
-# ParaMac tracking on pTOS
+# ParaMac tracking on pt/OS
 
 The Toolbox still calculates drag constraints and window geometry. Its
 frontend publishes a drag region or the standard grow outline in screen

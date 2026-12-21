@@ -1,4 +1,4 @@
-# ParaMac and the shared ptOS menu bar
+# ParaMac and the shared pt/OS menu bar
 
 `DrawMenuBar` renders into the guest QuickDraw screen. ParaMac copies the
 top band to a retained CDIS surface and registers it with CUIS. A height

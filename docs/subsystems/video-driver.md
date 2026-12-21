@@ -39,16 +39,14 @@ It queues the work on the emulator thread through `runOnEmulatorThread()`
 (`src/base/emulator_thread.*`), a shared mutex-protected queue drained at the next
 interrupt safe point.
 
-**Held input across a focus change**: every front-end reports losing the foreground
-through `IEventListener::suspendEvent()` (Qt and SDL focus events, X11 `FocusOut`,
-Wayland's `activated` configure state), because a host only delivers the releases for
-keys it still has focus for. `EventSink::suspendEvent()` therefore clears every bit
+**Held input across a focus change**. The ptOS front-end reports losing the
+foreground through `IEventListener::suspendEvent()`. Key releases may arrive
+after a different window has gained focus. `EventSink::suspendEvent()` therefore clears every bit
 still set in `LM(KeyMap)` and releases a held mouse button before the suspend event
 reaches the guest. Otherwise a modifier held while the user switched windows stays
 down in the guest, and every later click silently becomes a modified click. Caps lock
-is exempt (its bit is the lock state, not a held key). The release reads `LM(KeyMap)
-rather than host-side bookkeeping, so it also covers keys injected through the control
-socket.
+represents the lock state and stays set. The release reads `LM(KeyMap)`, which
+also covers keys injected through the control socket.
 
 With `--no-suspend-events` the guest is not told about the focus change at all, so
 an agent driving an interactive session can keep working while Executor sits in
@@ -68,9 +66,10 @@ which posts ordinary mouse clicks on the responsible scroll bar (`src/osevent/wh
 the configured refresh rate (default ~60 Hz). On each tick it calls
 `VideoDriver::requestUpdate()`, which schedules a `updateScreen` call on the GUI thread.
 
-**Rootless mode**: when `Framebuffer::rootless == true`, emulated windows are not
-drawn into the framebuffer and instead composited directly onto the host desktop by
-the front-end. `windRootless.cpp` determines per-window compositing geometry.
+**Rootless mode**. QuickDraw draws into the guest framebuffer.
+`windRootless.cpp` and `windFrontend.cpp` describe the visible windows and
+damage. The ptOS front-end copies each window's pixels into its retained CDIS
+surface and CUIS manages its native geometry, stacking and input.
 
 ## Source Files
 
@@ -83,10 +82,8 @@ the front-end. `windRootless.cpp` determines per-window compositing geometry.
 | `src/vdriver/autorefresh.cpp` | Automatic screen refresh scheduling |
 | `src/vdriver/eventsink.cpp` | `EventSink` implementation |
 | `src/vdriver/eventrecorder.cpp` | Deterministic event recording/playback for tests |
-| `src/config/front-ends/qt/qt.cpp` | Qt front-end (`QtVideoDriver`) |
-| `src/config/front-ends/wayland/` | Wayland front-end |
-| `src/config/front-ends/sdl2/` | SDL2 front-end |
-| `src/config/front-ends/headless/` | Headless front-end (for CI/tests) |
+| `src/config/front-ends/ptos/` | Native CUIS/CDIS front-end |
+| `src/config/front-ends/headless/` | Headless front-end for command-line runs and tests |
 
 ## Important Data Structures
 
@@ -106,9 +103,8 @@ the front-end. `windRootless.cpp` determines per-window compositing geometry.
 | `runOnEmulatorThread()` | Queue work for the emulator thread, drained at the next interrupt safe point |
 | `EventSink::mouseWheelEvent()` | Marshal a host wheel event to `ROMlib_handleWheelEvent()` |
 | `set_refresh_rate(hz)` | Change the screen refresh frequency |
-| `QtVideoDriver::setMode()` | Resize the Qt window and reallocate the framebuffer |
-| `updateResponsivenessFeedback()` | Poll the guest's captured state and apply the rootless feedback; returns true if a repaint is needed |
-| `setClickCapture(bool)` | Front-end hook: capture/release clicks that would fall through the rootless holes |
+| `PtosVideoDriver::setMode()` | Set the guest framebuffer dimensions and depth |
+| `PtosVideoDriver::pollInput()` | Read CUIS input and update the guest event state |
 
 ## Design Notes / Gotchas
 
@@ -126,25 +122,3 @@ the front-end. `windRootless.cpp` determines per-window compositing geometry.
 - **`EventRecorder`**: records/replays raw input events for regression testing. When
   active it wraps `EventSink` and forwards events to the recorder before passing them
   on.
-- **Captured mouse (rootless)**: `VideoDriver::updateResponsivenessFeedback()`
-  (`src/vdriver/vdriver.cpp`) polls `Responsiveness`
-  (`src/vdriver/responsiveness.{h,cpp}`) and, while the guest is captured, uses
-  the virtual `setClickCapture(true)` hook so clicks in the rootless holes keep
-  going to the emulated app instead of the host desktop, and dims the desktop
-  holes to 50% black via `updateBuffer()` (`desktopDim_`). Wayland drives it from
-  its event loop (input region set to the whole surface) and Qt from a 100 ms
-  `QTimer` (window mask set to the whole window); the Qt rootless window renders
-  with per-pixel alpha. Other front-ends no-op. See
-  `docs/ai/2026-10-07-unresponsive-app-detection-plan.md`.
-- **Display scaling / `--scale`**: `Executor::screen_scale` (`src/vdriver/vdriver.h`) is
-  set from the `--scale` command-line option. Front-ends choose the guest
-  framebuffer resolution so that one emulated pixel covers
-  `max(1, floor(devicePixelRatio * screen_scale))` physical host pixels. The
-  default (`1`) therefore gives 1x on a standard display and 2x on a display
-  with device pixel ratio 2; `1.5` gives 1x/3x, and `2` gives 2x/4x. Qt scales
-  the guest image when painting and maps pointer and rootless-region
-  coordinates accordingly. Wayland uses `wp_viewporter` to scale the smaller
-  guest buffer up to the surface's logical size; if the compositor does not
-  advertise `wp_viewporter`, the option has no effect there.
-- Adding a new front-end requires: subclassing `VideoDriver`, implementing all pure
-  virtual methods, and adding a CMake option in `src/config/front-ends/`.

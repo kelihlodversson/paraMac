@@ -43,9 +43,6 @@ Mac `SndListHandle` (sampled sound resources) into PCM samples for the driver.
 host has no audio or when the user disables sound via `-nosound`. `sound_silent()`
 returns `true` in this case.
 
-**Linux driver** (`src/config/sound/linux/`): ALSA-based PCM output using the
-hunger/finish model.
-
 **`sound_disabled_p`**: global bool; set via the `-nosound` command-line flag. When
 true, `SndNewChannel` and all playback traps return without doing anything.
 
@@ -60,7 +57,6 @@ true, `SndNewChannel` and all playback traps return without doing anything.
 | `src/sound/snth5.cpp` | Sampled sound synthesiser (unit 5) |
 | `src/sound/soundIMVI.cpp` | Sound Manager IM VI additions |
 | `src/sound/soundopts.h` | `snd_time` typedef, sample rate types |
-| `src/config/sound/linux/` | ALSA back-end |
 
 ## Important Data Structures
 

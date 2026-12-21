@@ -1,4 +1,4 @@
-# ParaMac rootless windows on pTOS
+# ParaMac rootless windows on pt/OS
 
 Build the [host generators and SDK 1.0.7 toolchain](ptos-m1.md) first.
 The CUIS and CDIS headers in the

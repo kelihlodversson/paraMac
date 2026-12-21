@@ -1,18 +1,16 @@
-# pt-executor / ParaMac
+# ParaMac for pt/OS
 
-ParaMac is a rootless-first Classic Macintosh application personality for [ptOS](https://github.com/kelihlodversson/pTOS), derived from [Executor 2000](https://github.com/autc04/executor). It aims to run Classic Macintosh applications alongside GEM applications on the same desktop, using CUIS for window management and input and CDIS for composition, while retaining Executor's ROM-free Toolbox implementation and QuickDraw.
+ParaMac runs classic Macintosh applications alongside GEM applications on the
+ptOS desktop. It is derived from Executor 2000 and uses its ROM-free Toolbox
+implementation and QuickDraw. Each Macintosh application runs in its own ptOS
+process, with native windows and a shared desktop and menu bar through CUIS and
+CDIS.
 
-## Project scope
+**ParaMac runs exclusively on ptOS.** For Linux, macOS, Windows and other
+platforms, use [Executor 2000](https://github.com/autc04/executor).
 
-- ptOS is the only supported runtime platform. For Linux, macOS, Windows or other platforms, use the [parent Executor 2000 project](https://github.com/autc04/executor).
-- This is an independently evolving downstream fork. Contributing new features upstream is not a project goal, and maintaining upstream-compatible interfaces or non-pTOS runtime builds is not a requirement.
-- Existing host-specific frontends and dependencies may be simplified or removed as appropriate. Build-host generators and useful host-side tests may remain development tools.
-- Rootless integration is the primary architecture: independent Macintosh windows, retained CDIS backing stores, a shared desktop and menu bar, and one Macintosh application per ptOS process. An enclosing emulator desktop is not required.
-- Macintosh 68k and PowerPC are guest architectures, distinct from supported ptOS host architectures.
-
-The ptOS port is planned and under development; inherited Executor functionality is not a claim that the corresponding feature already works on ptOS. See the [implementation roadmap](https://github.com/kelihlodversson/pt-executor/issues) for milestones and report pTOS-specific issues here.
-
-The original Executor project is available at [ctm/executor](https://github.com/ctm/executor). Executor 2000 is maintained separately at [autc04/executor](https://github.com/autc04/executor).
+Report ParaMac issues and follow the [implementation roadmap](https://github.com/kelihlodversson/pt-executor/issues)
+in this repository.
 
 License
 -------
@@ -63,21 +61,23 @@ Wolfgang Thaller (https://github.com/autc04) subsequently took over maintenance 
 
   - David Ludwig (https://github.com/DavidLudwig) - Windows build fixes
 
-Building and Running
---------------------
+## Building and running on pt/OS
 
-M1 targets headless ptOS x32 and ARM. CMake defaults to x32 and provides
-`cmake/ptos-arm.cmake` for ARM. Both require ptOS SDK 1.0.7 with its
-hosted C++20 component. See the
-[M1 build and test workflow](docs/ptos-m1.md) for generator build instructions,
-native ELF builds, and headless tests in QEMU.
+ParaMac supports ptOS x32, ARMv7 and MMU-equipped m68k. CMake defaults to x32.
+Use `cmake/ptos-arm.cmake` for ARMv7 or `cmake/ptos-m68k.cmake` for m68k.
+The [SDK and build guide](docs/ptos-m1.md) covers the host generators, the SDK
+and the x32 and ARMv7 cross-builds. The [m68k build guide](docs/ptos-m9.md)
+covers the m68k SDK and native execution of Macintosh 68k code.
 
-On a graphical ptOS session, select the [rootless CUIS/CDIS frontend](docs/ptos-m3.md)
-to launch a Macintosh application in native windows.
-See [desktop integration](docs/ptos-m7.md) for TeraDesk file associations,
-application switching and the shared clipboard.
+Build with `-DFRONT_ENDS="ptos;headless"` to get `paramac.app` for the
+[rootless CUIS/CDIS frontend](docs/ptos-m3.md) and `paramac-headless.ttp` for
+command-line runs. See the [desktop integration guide](docs/ptos-m7.md) for
+TeraDesk file associations, application switching and the shared clipboard.
 
-For existing Executor builds on Linux, macOS or Windows, including Qt, SDL, X11, Wayland and Nix instructions, refer to the [parent project documentation](https://github.com/autc04/executor).
+The repository also provides build-host source generators
+(`PARAMAC_HOST_TOOLS_ONLY=ON`) and a headless development and test build
+(`PARAMAC_HOST_DEVELOPMENT=ON`). With Nix, `nix build` builds the generators
+and `nix develop` provides tools for development.
 
 Overview
 --------
@@ -104,7 +104,6 @@ libraries, and some which are maintained together with Executor.
 ### Directories 
 
 - `src/` - main source directory
-- `docker/` - used for CI on azure-pipelines
 - `res/` - files that are embedded into the executor binary
     (`System`, `Browser`, etc.)
 - `tests/` - automated tests for regression testing and for figuring out how
@@ -135,7 +134,7 @@ of) the MacOS API; the ruby scripts in `multiversal`, invoked from
 marshaller sources for Executor from those descriptions. You can find the C++
 headers in `build/src/api`, the generated entrypoint sources in
 `build/src/trap_entries` and the struct descriptions in `build/src/structdump`
-once you've built Executor 2000, but you should of course only edit the YAML
+after building ParaMac, but you should of course only edit the YAML
 files they are generated from. 
 
 There is a JSON schema describing the format of those YAML files in

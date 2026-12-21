@@ -8,13 +8,6 @@
 #include <base/common.h>
 #include <stdarg.h>
 
-#undef MACOSX_ /* no idea what's going on here... */
-
-#ifdef MACOSX_
-#import <Foundation/NSString.h>
-#import <AppKit/NSFontManager.h>
-#endif
-
 #include <MemoryMgr.h>
 #include <QuickDraw.h>
 #include <OSEvent.h>
@@ -887,179 +880,6 @@ static void findpreferred(StringPtr fname, int index, char *retval)
     }
 }
 
-#if defined(MACOSX_)
-
-/*
- * Trytomatch looks at the fonts that are actually present and verifies
- * that what we're trying to do is legit.  If it isn't, a substitution
- * is made.
- */
-
-static const char *normals[] = {
-    "UltraLight",
-    "Thin",
-    "Light",
-    "ExtraLight",
-    "Book",
-    "Regular",
-    "Plain",
-    "Roman"
-    "Medium",
-};
-
-static const char *bolds[] = { "Demi",
-                               "DemiBold",
-                               "SemiBold",
-                               "Bold",
-                               "ExtraBold",
-                               "Heavy",
-                               "Heavyface",
-                               "Black",
-                               "Ultra",
-                               "UltraBlack",
-                               "Fat",
-                               "ExtraBlack",
-                               "Obese" };
-static const char *italics[] = { "Italic", "Oblique" };
-
-static int lookfor(char *str, char *table[], int tablelen, char startatleft)
-{
-    int i, retval, n1, n2;
-    char *start;
-
-    retval = 0;
-    n1 = strlen(str);
-    start = str;
-    for(i = 0; i < tablelen; ++i)
-    {
-        n2 = strlen(table[i]);
-        if(n1 >= n2)
-        {
-            if(!startatleft)
-                start = str + n1 - n2;
-            if(strncmp(table[i], start, n2) == 0)
-            {
-                retval = 1;
-                break;
-            }
-        }
-    }
-    return retval;
-}
-
-#if 0
-static int ndashes(char *name)
-{
-    int retval;
-
-    retval = 0;
-    while (*name)
-	if (*name++ == '-')
-	    ++retval;
-    return retval;
-}
-#endif
-
-static int matchpercentage(char *value, int indx, const char *tomatch)
-{
-    char *dash, isnormal, isbold, isitalic;
-    int retval;
-
-    dash = rindex(tomatch, '-');
-    retval = 0;
-    if((dash && strncmp(value, tomatch, dash - tomatch) == 0) || (!dash && strcmp(value, tomatch) == 0))
-    {
-        ++dash;
-        isnormal = lookfor(dash, (char **)normals, std::size(normals), true);
-        isbold = lookfor(dash, (char **)bolds, std::size(bolds), true);
-        isitalic = lookfor(dash, (char **)italics, std::size(italics), false);
-        switch(indx)
-        {
-            case 0:
-                if(isnormal)
-                    retval += 50;
-                if(!isbold)
-                    retval += 25;
-                if(!isitalic)
-                    retval += 25;
-                break;
-            case bold:
-                if(isbold)
-                    retval += 50;
-                if(!isnormal)
-                    retval += 25;
-                if(!isitalic)
-                    retval += 25;
-                break;
-            case italic:
-                if(isitalic)
-                    retval += 75;
-                if(!isbold)
-                    retval += 25;
-                break;
-            case bold | italic:
-                if(isitalic)
-                    retval += 75;
-                if(isbold)
-                    retval += 25;
-                break;
-        }
-    }
-    return retval;
-}
-
-void Executor::ROMlib_trytomatch(char *retval, LONGINT index)
-{
-    @autoreleasepool
-    {
-        const char *bestp;
-        int bestn;
-        int n;
-        NSArray *font_list;
-        int i;
-
-        font_list = [[NSFontManager sharedFontManager] availableFonts];
-        bestn = 0;
-
-#if !defined(LETGCCWAIL)
-        bestp = 0;
-#endif
-        for(i = 0; i < [font_list count] && bestn != 100; ++i)
-        {
-            const char *font_name;
-
-            font_name = [[font_list objectAtIndex:i] cStringUsingEncoding:NSMacOSRomanStringEncoding];
-            n = matchpercentage(retval, index, font_name);
-            if(n > bestn)
-            {
-                bestn = n;
-                bestp = font_name;
-            }
-        }
-        if(bestn > 0)
-            strcpy(retval, bestp);
-        else
-        {
-            switch(index)
-            {
-                default:
-                    strcpy(retval, "Times-Roman");
-                    break;
-                case bold:
-                    strcpy(retval, "Times-Bold");
-                    break;
-                case italic:
-                    strcpy(retval, "Times-Italic");
-                    break;
-                case bold | italic:
-                    strcpy(retval, "Times-BoldItalic");
-                    break;
-            }
-        }
-    }
-}
-#endif
-
 static char *fnametofont(StringPtr fname, LONGINT txFace)
 {
     int index;
@@ -1067,9 +887,6 @@ static char *fnametofont(StringPtr fname, LONGINT txFace)
 
     index = txFace & (bold | italic);
     findpreferred(fname, index, retval);
-#ifdef MACOSX_
-    ROMlib_trytomatch(retval, index);
-#endif
     if(txFace & outline)
         strcat(retval, "-Outline");
 
@@ -1165,9 +982,6 @@ void NeXTSetText(StringPtr fname, LONGINT txFace, LONGINT txSize,
 
     font_size = substitute_font_if_needed(&font, txSize, &need_to_free);
 
-#ifdef MACOSX_
-    ROMlib_newFont(font, font_size);
-#endif
     PSsendchararray(font, strlen(font));
     matrix[0] = font_size;
     matrix[1] = 0;

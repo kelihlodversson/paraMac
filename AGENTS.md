@@ -1,9 +1,9 @@
 # AGENTS.md
 
-Executor 2000 is a classic Mac OS emulator (68K and PowerPC). It needs no ROM
-and no Apple software: every Mac OS trap is re-implemented in C++, in the spirit
-of WINE. 68K code is dynamically recompiled by syn68k; PPC code is interpreted by
-PowerCore. Emulated windows can appear rootless on the host desktop.
+ParaMac runs classic Macintosh applications in native windows on the ptOS
+desktop. The Toolbox implementation comes from Executor 2000 and runs without a
+Macintosh ROM. Guest 68k code uses syn68k or native execution on a ptOS m68k
+host. PowerCore interprets guest PowerPC code.
 
 Deeper background is in `docs/architecture.md` (high-level overview) and
 `docs/subsystems/*.md` (one file per subsystem). Read the relevant one before
@@ -15,14 +15,10 @@ Two setups are supported, and the build/test commands differ slightly.
 
 - **Nix dev shell (flake + direnv).** The repo ships `flake.nix`. If a dev shell
   is available, use it: run commands as `direnv exec . <command>` (or from inside
-  `nix develop`). It provides CMake, a C++20 compiler, Qt 6, bison, perl,
-  ruby, ninja, and the optional front-end libraries. Prefer it unless told
-  otherwise.
-- **Plain environment.** A normal C/C++ toolchain plus CMake is enough. Do not
-  install Nix just to work on Executor. You need CMake ≥ 3.12, a C++20 compiler,
-  Qt 6, bison, perl and ruby. SDL2/SDL, Wayland (waylandpp) and X11 are
-  optional, for the extra front-ends; readline is optional, for the cxmon
-  debugger.
+  `nix develop`). It provides a C++20 toolchain, CMake, Ninja, Git, Bison,
+  Perl, Ruby and Python.
+- **Plain environment.** Install a C++20 toolchain, CMake ≥ 3.18, Git, Bison,
+  Perl, Ruby and Python. Readline is optional for the cxmon debugger.
 
 ## Build and test
 
@@ -67,7 +63,7 @@ be run against the top-level `build/`, not `tests/build/`. With Retro68 on
 
 ```
 cmake --build tests/build
-build/executor tests/build/tests.ad   # or executor-wayland, …
+build/executor tests/build/tests.ad
 cat tests/build/out                   # test results
 ```
 
@@ -78,15 +74,15 @@ mixing guest and host types is a compile error) do **not** need Retro68.
 
 ### Build options
 
-The default configuration targets pTOS x32. See `docs/ptos-m1.md` for the
-separate host-tools build and cross-build prerequisites. Use
-`PARAMAC_HOST_DEVELOPMENT=ON` for native host checks.
+The default configuration targets ptOS x32. See
+`docs/ptos-m1.md` for the separate host-tools build and cross-build
+prerequisites and `docs/ptos-m9.md` for the m68k build.
 
-- `-DFRONT_ENDS="qt x sdl sdl2 wayland"` — which front-ends to build. The first
-  one built is renamed to plain `executor` (on macOS it is named
-  `Executor 2000`); the others are `executor-<name>`, e.g. `executor-wayland`.
-  Headless is the default in the host development configuration.
-- `-DTWENTYFOUR=YES` — 24-bit addressing (≈4 MB RAM, no PPC support).
+- `-DFRONT_ENDS="ptos;headless"` builds both `paramac.app` and
+  `paramac-headless.ttp` with a ptOS toolchain. The default is `headless`.
+- `-DPARAMAC_HOST_DEVELOPMENT=ON` builds the headless harness as `executor`
+  for local tests.
+- `-DTWENTYFOUR=YES` enables 24-bit addressing (≈4 MB RAM, no PPC support).
 
 ## Running
 
@@ -99,9 +95,9 @@ them. Useful options: `--logtraps`, `--debug`,
 `--debug-cmd`, `--break`, `--keyboards`, `--headless`, `--control`,
 `--no-suspend-events`.
 
-- The GUI front-ends need a real window server, so a GUI run blocks and cannot
-  work inside a sandbox that blocks one. Run those outside such a sandbox.
-- For automated or unattended runs, pass `--headless` and bound the run time.
+Run GUI checks on a graphical ptOS session or using the QEMU fixtures in
+`tests/`. For unattended runs, use the headless executable and bound its run
+time.
 
 The built-in resources (fake `System` file, `Browser`, …) are compiled into the
 binary and unpacked to `~/.executor/` on first run, so no separate installation
